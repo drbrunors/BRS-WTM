@@ -1187,7 +1187,7 @@ mod tests {
     #[test]
     fn parses_sfc_and_dism_percentages() {
         assert_eq!(parse_percent("Verification 45% complete."), Some(45.0));
-        assert_eq!(parse_percent("[=====       10.0%"), None);
+        assert_eq!(parse_percent("[=====       10.0%"), Some(10.0));
         assert_eq!(parse_percent("[=====       10.0%]"), Some(10.0));
         assert_eq!(parse_percent("no progress here"), None);
     }

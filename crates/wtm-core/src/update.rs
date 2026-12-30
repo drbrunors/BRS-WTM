@@ -1199,7 +1199,7 @@ mod tests {
         let dir = Path::new(r"C:\Program Files\BRS WTM\");
         assert!(same_dir(
             dir,
-            Path::new(r"c:\program files\brswtm\brswtm.exe")
+            Path::new(r"c:\program files\brs wtm\brswtm.exe")
         ));
         assert!(!same_dir(dir, Path::new(r"D:\src\target\debug\brswtm.exe")));
         // A test binary is never the installed one.

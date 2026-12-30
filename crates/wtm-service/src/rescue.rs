@@ -1377,7 +1377,10 @@ mod placement_tests {
         let fake = Fake::default();
         let events = EventLog::default();
         let mut r = Rescue::with(
-            ReserveConfig::default(),
+            ReserveConfig {
+                rescue_core: true,
+                ..ReserveConfig::default()
+            },
             false,
             events.clone(),
             Some(hybrid()),
