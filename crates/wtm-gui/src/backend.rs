@@ -3,6 +3,7 @@
 
 use std::collections::VecDeque;
 use std::io;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -1852,7 +1853,11 @@ impl Worker {
                 };
                 let generation = begin_check(&data);
                 std::thread::spawn(move || {
-                    let state = match latest() {
+                    // A network or HTTP failure must stay inside this check:
+                    // the window keeps running and only records the error.
+                    let checked = catch_unwind(AssertUnwindSafe(latest))
+                        .unwrap_or_else(|_| Err("the update check failed unexpectedly".into()));
+                    let state = match checked {
                         Ok(r) if r.is_newer_than(wtm_core::update::current()) => {
                             UpdateState::Available(r)
                         }
@@ -1875,10 +1880,13 @@ impl Worker {
                 }
                 std::thread::spawn(move || {
                     let dir = std::env::temp_dir().join("BRSWTM-update");
-                    let result = (updater.download)(&release, &dir).and_then(|msi| {
-                        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-                        (updater.install)(&msi, &exe, release.version)
-                    });
+                    let result = catch_unwind(AssertUnwindSafe(|| {
+                        (updater.download)(&release, &dir).and_then(|msi| {
+                            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+                            (updater.install)(&msi, &exe, release.version)
+                        })
+                    }))
+                    .unwrap_or_else(|_| Err("the update failed unexpectedly".into()));
                     match result {
                         // The installer replaces our files and starts us again.
                         Ok(()) => crate::tray::request_exit(&ctx),

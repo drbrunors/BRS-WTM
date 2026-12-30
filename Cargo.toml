@@ -9,8 +9,8 @@ rust-version = "1.99"
 publish = false
 license = "MIT"
 authors = ["Criado por Ti-BrunoSaraiva @BRSinformatica"]
-repository = ""
-homepage = ""
+repository = "https://github.com/drbrunors/BRS-WTM"
+homepage = "https://github.com/drbrunors/BRS-WTM"
 
 [workspace.dependencies]
 wtm-sys = { path = "crates/wtm-sys" }

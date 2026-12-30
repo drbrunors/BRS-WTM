@@ -121,7 +121,16 @@ fn parse_release_for(json: &[u8], suffix: &str) -> Result<Release, String> {
 
 const USER_AGENT: &str = concat!("BRS WTM/", env!("CARGO_PKG_VERSION"));
 
+fn usable_url(url: &str) -> Result<(), String> {
+    if url.starts_with("https://") || url.starts_with("http://") {
+        Ok(())
+    } else {
+        Err("the update address is missing or is not an HTTP URL".into())
+    }
+}
+
 fn fetch(url: &str) -> Result<Vec<u8>, String> {
+    usable_url(url)?;
     match wtm_sys::http::get(url, USER_AGENT) {
         Ok((200, body)) => Ok(body),
         Ok((status, _)) => Err(format!("{url} answered HTTP {status}")),
@@ -131,10 +140,12 @@ fn fetch(url: &str) -> Result<Vec<u8>, String> {
 
 /// The latest published release.
 pub fn latest() -> Result<Release, String> {
+    usable_url(LATEST_URL)?;
     latest_with(fetch_metadata)
 }
 
 fn fetch_metadata(url: &str) -> Result<Vec<u8>, String> {
+    usable_url(url)?;
     match wtm_sys::http::get_metadata(url, USER_AGENT) {
         Ok((200, body)) => Ok(body),
         Ok((status, _)) => Err(format!("{url} answered HTTP {status}")),
@@ -539,18 +550,28 @@ mod tests {
     use std::net::TcpListener;
 
     #[test]
-    fn discovery_stays_off_while_the_release_repository_is_unset() {
-        assert!(crate::project::UPDATE_API.is_empty());
-        assert_eq!(crate::project::REPOSITORY_ID, 0);
+    fn discovery_reads_the_published_brs_wtm_releases() {
+        assert_eq!(
+            crate::project::UPDATE_API,
+            "https://api.github.com/repos/drbrunors/BRS-WTM/releases/latest"
+        );
+        assert_eq!(
+            crate::project::UPDATE_PAGE,
+            "https://github.com/drbrunors/BRS-WTM/releases/latest"
+        );
+        assert_eq!(crate::project::REPOSITORY_ID, 1_518_372_546);
+        assert_eq!(LATEST_URL, crate::project::UPDATE_API);
         assert_eq!(
             latest_with(|url| {
-                assert!(url.is_empty(), "update discovery must stay disabled");
+                assert_eq!(url, LATEST_URL);
                 Err("repository unavailable".into())
             })
             .unwrap_err(),
             "repository unavailable"
         );
         assert!(latest_with(|_| Ok(b"not JSON".to_vec())).is_err());
+        assert!(usable_url("").is_err());
+        assert!(fetch_metadata("").is_err());
     }
 
     #[test]

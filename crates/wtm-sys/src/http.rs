@@ -130,6 +130,14 @@ pub fn call(
     )
 }
 
+fn invalid_url() -> Error {
+    windows::core::Error::new(
+        windows::Win32::Foundation::ERROR_INVALID_PARAMETER.to_hresult(),
+        "URL must be an absolute http or https address",
+    )
+    .into()
+}
+
 /// A header line break would let a value start a header of its own.
 fn header_ok(name: &str, value: &str) -> bool {
     !name.is_empty()
@@ -172,7 +180,14 @@ fn request(
         .into());
     }
     let deadline = std::time::Instant::now() + limit.time;
+    // `windows` passes the slice length to WinHttpCrackUrl. Length 0 means
+    // "the pointer is a NUL-terminated string", and an empty Vec's pointer is
+    // dangling, so an empty URL reads off the end of the buffer and kills the
+    // process with 0xc0000005 inside winhttp.dll.
     let url_w: Vec<u16> = url.encode_utf16().collect();
+    if url_w.is_empty() || !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err(invalid_url());
+    }
     // Null pointers with non-zero lengths: WinHTTP points into `url_w`.
     let mut parts = URL_COMPONENTS {
         dwStructSize: size_of::<URL_COMPONENTS>() as u32,
@@ -181,8 +196,9 @@ fn request(
         dwExtraInfoLength: 1,
         ..Default::default()
     };
-    // SAFETY: `parts` is initialised; the results point into `url_w`.
-    unsafe { WinHttpCrackUrl(&url_w, 0, &mut parts)? };
+    // SAFETY: `url_w` is non-empty, so WinHTTP uses its length instead of
+    // scanning for a NUL; `parts` is initialised; the results point into `url_w`.
+    unsafe { WinHttpCrackUrl(&url_w, 0, &mut parts).map_err(|_| invalid_url())? };
     let slice = |ptr: *mut u16, len: u32| -> Vec<u16> {
         if ptr.is_null() {
             return Vec::new();
@@ -191,6 +207,9 @@ fn request(
         unsafe { std::slice::from_raw_parts(ptr, len as usize).to_vec() }
     };
     let host = wide_z(&slice(parts.lpszHostName.0, parts.dwHostNameLength));
+    if host.len() <= 1 {
+        return Err(invalid_url());
+    }
     let mut object = slice(parts.lpszUrlPath.0, parts.dwUrlPathLength);
     object.extend(slice(parts.lpszExtraInfo.0, parts.dwExtraInfoLength));
     if object.is_empty() {
@@ -525,6 +544,11 @@ Content-Length: 100
     #[test]
     fn bad_urls_and_unreachable_hosts_fail() {
         assert!(get("not a url", "wtm-test").is_err());
+        // An empty URL used to reach WinHttpCrackUrl with length 0 and crash.
+        let empty = get("", "wtm-test").unwrap_err().to_string();
+        assert!(empty.contains("absolute http or https"), "{empty}");
+        assert!(get_metadata("", "wtm-test").is_err());
+        assert!(get("https://", "wtm-test").is_err());
         // Nothing listens on port 1.
         assert!(get("http://127.0.0.1:1/", "wtm-test").is_err());
     }

@@ -37,3 +37,4 @@ Criado por Ti-BrunoSaraiva @BRSinformatica
 ### Fixed
 
 - Letras B, R e S do ícone, com o mesmo peso, para o monograma ler BRS com clareza.
+- A janela `brswtm.exe` não fecha mais ao abrir: a checagem de atualização usava um endereço vazio, e o WinHTTP lia fora do buffer. Falha de rede ou de HTTP só registra o erro. A checagem consulta as releases de `drbrunors/BRS-WTM`.
