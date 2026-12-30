@@ -99,13 +99,15 @@ pub fn about(
         crate::theme::divider(ui);
 
         ui.horizontal_wrapped(|ui| {
-            ui.hyperlink_to(crate::i18n::tr("Releases"), format!("{REPO}/releases"));
-            ui.label("·");
-            ui.hyperlink_to(
-                crate::i18n::tr("Report a problem or request a feature"),
-                format!("{REPO}/issues"),
-            );
-            ui.label("·");
+            if !REPO.is_empty() {
+                ui.hyperlink_to(crate::i18n::tr("Releases"), format!("{REPO}/releases"));
+                ui.label("·");
+                ui.hyperlink_to(
+                    crate::i18n::tr("Report a problem or request a feature"),
+                    format!("{REPO}/issues"),
+                );
+                ui.label("·");
+            }
             if ui
                 .link(crate::i18n::tr("Copy diagnostic information"))
                 .on_hover_text(crate::i18n::tr(
@@ -125,27 +127,22 @@ pub fn about(
             {
                 bundle = true;
             }
-            ui.label("·");
-            ui.hyperlink_to(
-                crate::i18n::tr("Configuration reference"),
-                format!("{REPO}/blob/main/docs/configuration.md"),
-            );
-            ui.label("·");
-            ui.hyperlink_to(
-                crate::i18n::tr("License (MIT)"),
-                format!("{REPO}/blob/main/LICENSE"),
-            );
+            if !REPO.is_empty() {
+                ui.label("·");
+                ui.hyperlink_to(
+                    crate::i18n::tr("Configuration reference"),
+                    format!("{REPO}/blob/main/docs/configuration.md"),
+                );
+                ui.label("·");
+                ui.hyperlink_to(
+                    crate::i18n::tr("License (MIT)"),
+                    format!("{REPO}/blob/main/LICENSE"),
+                );
+            }
         });
         ui.add_space(0.0);
         ui.horizontal_wrapped(|ui| {
-            ui.label(crate::i18n::tr("Criado por Ti-BrunoSaraiva @BRSinformatica."));
-            ui.weak(crate::i18n::format(
-                "Maintained by {0}, {1}.",
-                &[
-                    wtm_core::project::MAINTAINER.to_owned(),
-                    wtm_core::project::LOCATION.to_owned(),
-                ],
-            ));
+            ui.label(wtm_core::project::AUTHORSHIP);
             ui.weak(crate::i18n::tr("MIT-licensed open source software."));
         });
         if let Some(f) = frames {
@@ -287,11 +284,7 @@ fn product_header(ui: &mut Ui, update: &crate::backend::UpdateState, bar_hidden:
         }
         ui.separator();
         ui.horizontal_wrapped(|ui| {
-            ui.hyperlink_to("brswtm.com", wtm_core::project::HOMEPAGE);
-            ui.label("·");
-            ui.hyperlink_to("github.com/brswtm/brswtm", REPO);
-            ui.label("·");
-            ui.hyperlink_to("brsinformatica", wtm_core::project::ORGANIZATION_URL);
+            ui.label(wtm_core::project::AUTHORSHIP);
         });
     });
     if show_update {
@@ -375,15 +368,10 @@ mod tests {
                 );
             });
         h.run();
-        assert!(h.query_by_label("Criado por Ti-BrunoSaraiva @BRSinformatica.").is_some());
         assert!(
-            h.query_by_label("Criado por Ti-BrunoSaraiva @BRSinformatica.")
+            h.query_by_label("Criado por Ti-BrunoSaraiva @BRSinformatica")
                 .is_some()
         );
-        assert!(h.query_by_label("brswtm.com").is_some());
-        assert!(h.query_by_label("github.com/brswtm/brswtm").is_some());
-        assert!(h.query_by_label("brsinformatica").is_some());
-        assert!(h.query_by_label_contains("Operador").is_none());
         assert!(
             h.query_all_by_label_contains(env!("CARGO_PKG_VERSION"))
                 .next()

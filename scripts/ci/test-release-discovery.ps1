@@ -37,7 +37,7 @@ function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing)
 function Get-FileHash { param($Algorithm, $Path) [pscustomobject]@{ Hash = $script:hash } }
 function Expand-Archive { param($Path, $DestinationPath, [switch]$Force) $script:extracts++ }
 
-foreach ($repository in 'example/brs-wtm','brswtm/brswtm') {
+foreach ($repository in 'example/brs-wtm','example/brs-wtm-next') {
     $script:zipUrl = "https://github.com/$repository/releases/download/v0.28.0/$Asset"
     $script:release = [pscustomobject]@{
         tag_name = 'v0.28.0'

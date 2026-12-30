@@ -22,12 +22,10 @@ bounded sample buffer; they do not start another collector.
   page; wheel/drag zoom is not enabled.
 - **Back to live**, or a double-click on a chart, resumes the moving window.
 - **Recent events in view** lists up to 32 recent events in the visible
-  window, each with its source: the service's log (including sensor and
-  cooling changes), actions taken from this window, and container alerts
-  from the window's Docker reader. Selecting one pins its recorded time;
-  event markers appear on the main charts. A marker indicates timing, not
-  proof of causation; a container alert's time can be up to one Docker
-  reading after the change.
+  window, each with its source: the service's log (including sensor
+  changes) and actions taken from this window. Selecting one pins its
+  recorded time; event markers appear on the main charts. A marker
+  indicates timing, not proof of causation.
 
 Transfer-rate graphs (disk, network, GPU memory without a known capacity)
 scale to a calm 1-2-5 step above the busiest sample in view. While following
@@ -72,9 +70,9 @@ Local validation on 2026-11-09:
 
 - GUI suite: 214 passed, two existing ignored visual tests.
 - GUI Clippy, all targets and features: passed with warnings denied.
-- Serial GPU review: 80 images across English, Turkish, German, French and
-  Spanish; light/dark themes; wide/compact sizes; live, inspecting, gap and
-  stale-data states. The scoped run excluded unrelated power-control renders.
+- Serial GPU review: 80 images across Portuguese and English; light/dark
+  themes; wide/compact sizes; live, inspecting, gap and stale-data states.
+  The scoped run excluded unrelated power-control renders.
 - Interaction tests cover pinned-window stability, shared sample values,
   zoom/reset, keyboard stepping, event selection in a gap, return to live,
   double-click timing and existing Overview-to-Performance navigation.
@@ -83,6 +81,3 @@ Local validation on 2026-11-09:
 All fixture measurements are synthetic. These checks do not certify the
 installed application, service, hosted CI or a published release.
 
-Previews: [wide inspection](../screenshots/performance-timeline.png),
-[compact inspection](../screenshots/performance-timeline-compact.png),
-[sampling gap](../screenshots/performance-gap.png).

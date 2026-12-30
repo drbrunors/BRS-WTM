@@ -9,10 +9,10 @@ fn main() {
     res.set_icon("../../assets/brswtm.ico")
         .set("ProductName", "BRS WTM")
         .set("FileDescription", "BRS WTM task manager")
-        .set("CompanyName", "Bruno Saraiva")
+        .set("CompanyName", "Criado por Ti-BrunoSaraiva @BRSinformatica")
         .set(
             "LegalCopyright",
-            "MIT licensed. See LICENSE for copyright notices. Maintained by Bruno Saraiva.",
+            "MIT licensed. See LICENSE for copyright notices. Criado por Ti-BrunoSaraiva @BRSinformatica.",
         );
     res.compile().expect("embedding the Windows resources");
 }

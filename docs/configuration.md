@@ -294,32 +294,11 @@ efficiency mode, caps down to a tenth).
 
 `cpu_cap_relative` is not allowed in insights; use `cpu_cap`.
 
-## Telegram bot
-
-The bot has its own file, `telegram.toml` next to `config.toml`, because it
-holds the bot token: the service limits it to SYSTEM and Administrators.
-Edit it in Settings → Telegram (elevated); the service follows changes
-within seconds.
-
-```toml
-enabled = true
-token = "123456789:AA…"     # from @BotFather
-chats = [123456789]          # chat IDs allowed to use the bot
-notify = true                # forward alerts (CPU overload, swarms, kill list)
-control = true               # allow ending, suspending and resuming
-```
-
-Messages from other chats are answered once with their chat ID and
-otherwise ignored. Ending anything asks for a tap on *End* first; protected
-Windows processes and service hosts are never ended. Send `/help` to the bot
-for every command.
-
 ## Files
 
 | Path | Content |
 |---|---|
 | `%ProgramData%\BRSWTM\config.toml` | Configuration |
-| `%ProgramData%\BRSWTM\telegram.toml` | Telegram bot settings (administrators only) |
 | `%ProgramData%\BRSWTM\history.sqlite` | Per-minute usage history: per program (kept `history_days`), per disk, network adapter and GPU (a week; the devices' models, names and network adapter IDs with their per-minute averages and peaks), and incident frames (a week) |
 | `%ProgramData%\BRSWTM\logs\` | Daily service logs; the last 14 days are kept |
-| `%LOCALAPPDATA%\BRS WTM\container-history.json` | Each Docker container's last 24 hours (names, per-minute CPU and memory), written by the window; *Clear history* in a container's details forgets it. See [Docker](docker.md) |
+| `%ProgramData%\BRSWTM\logs\system-tools.log` | System tools actions that change the machine |

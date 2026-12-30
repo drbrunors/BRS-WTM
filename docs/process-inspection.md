@@ -45,7 +45,6 @@ enumeration changes, and modal/pointer hold precedence. Existing F6 and menu
 target tests remain in the full GUI suite. All fixtures are synthetic; no host
 resource exhaustion or service control is involved.
 
-See the [desktop plan](desktop-experience-plan.md) for subsequent milestones.
 
 | Final local gate | Result |
 | --- | --- |
@@ -54,15 +53,13 @@ See the [desktop plan](desktop-experience-plan.md) for subsequent milestones.
 | rustfmt | Passed |
 | GUI rustdoc with private items and warnings denied | Passed |
 | Locked debug GUI build, two Cargo jobs | Passed |
-| GPU rendering | 80 images: five languages, two themes, two sizes, four states |
+| GPU rendering | 80 images: Portuguese and English, two themes, two sizes, four states |
 
 The four render states are the process workspace, inspector, pointer inspection
 and an automatically revealed selection in an 80-row synthetic list. English
-wide/compact, Turkish compact and German light/compact inspection views were
-visually inspected. This round did not repeat the previous DPI matrix.
+and Portuguese wide and compact inspection views were visually inspected.
+This round did not repeat the previous DPI matrix.
 
-Previews: [inspection](../screenshots/process-inspection.png) and
-[compact inspection](../screenshots/process-inspection-compact.png).
 Local logs are under ignored `.temp_files/inspection-*`; generated renders
 are under `target/visual-review/locales/`. The installed GUI/service, hosted CI
 and release assets were not changed or certified by these local checks.

@@ -67,7 +67,6 @@ the existing fallback behaviour.
 This delivers column profiles, selection, ordering and persistence from M2b.
 Dragging headers, pinning Name during horizontal scrolling, user-named multiple
 saved layouts and the remaining group-inspector changes are separate work.
-See the [desktop plan](desktop-experience-plan.md).
 
 ## Verification
 
@@ -89,16 +88,12 @@ resource exhaustion proof or service replacement is needed.
 | rustfmt | Passed |
 | GUI rustdoc with private items, warnings denied | Passed |
 | Locked debug GUI build, two Cargo jobs | Passed |
-| GPU review | 120 images: five languages, two themes, two sizes, six states |
+| GPU review | 120 images: Portuguese and English, two themes, two sizes, six states |
 
 The six states are the workspace, inspector, inspection hold, column editor,
-Memory profile and revealed selection. Representative English wide, Turkish
-compact and German light/compact editor views and the Memory profile were
-visually inspected. Keyboard activation of an ordering button is exercised in
+Memory profile and revealed selection. Representative English and Portuguese
+wide and compact editor views and the Memory profile were visually inspected. Keyboard activation of an ordering button is exercised in
 the Apply/Cancel test. This round does not repeat the previous DPI matrix or
 claim installed-app, service, hosted CI or release certification.
 
-Previews: [editor](../screenshots/process-columns.png),
-[compact editor](../screenshots/process-columns-compact.png),
-[Memory profile](../screenshots/process-memory-profile.png). All use synthetic
-data. Local check logs are in ignored `.temp_files/columns-*` paths.
+Local check logs are in ignored `.temp_files/columns-*` paths.

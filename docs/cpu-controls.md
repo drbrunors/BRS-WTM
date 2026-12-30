@@ -1,8 +1,7 @@
 # CPU topology, affinity and frequency policy
 
-Implemented in 0.13.1, addressing
-[issue #1](https://github.com/brswtm/brswtm/issues/1). IPC protocol 11 adds
-core-tier control; upgrade GUI and service together. The CLI also works locally.
+IPC protocol 11 adds core-tier control; upgrade GUI and service together.
+The CLI also works locally.
 
 ## Discover and select cores
 
@@ -134,7 +133,7 @@ one test also passed with the default test runner; no production GPU change
 was made. The exact native crash origin was not established.
 
 Ignored tests cover live GitHub updater verification, asset regeneration and
-live Telegram. SCM lifecycle is gated off locally; installed-service-dependent
+live service checks. SCM lifecycle is gated off locally; installed-service-dependent
 test bodies may return early. Real MHz writes/firmware response, hybrid hardware,
 multi-group hardware and a matching-service upgrade are **NOT RUN**. Local
 release and package hashes are recorded in `target/issue-1-review/verification.json`

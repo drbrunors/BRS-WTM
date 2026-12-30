@@ -6009,7 +6009,7 @@ fn service_bar(ui: &mut Ui, data: &Data, selected: Option<&str>) -> Option<UiCom
 mod tests {
     #[test]
     fn failed_update_keeps_the_release_page_from_discovery_across_transfer() {
-        for repository in ["example/brs-wtm", "brswtm/brswtm"] {
+        for repository in ["example/brs-wtm", "example/brs-wtm-next"] {
             let page = format!("https://github.com/{repository}/releases/tag/v0.28.0");
             let mut d = data();
             d.update = crate::backend::UpdateState::Available(wtm_core::update::Release {
@@ -12960,7 +12960,7 @@ o-such-folder",
         nav_to(&mut h, "About");
         h.run_steps(2);
         assert!(
-            h.query_by_label("Criado por Ti-BrunoSaraiva @BRSinformatica.")
+            h.query_by_label("Criado por Ti-BrunoSaraiva @BRSinformatica")
                 .is_some()
         );
     }

@@ -11,7 +11,7 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
   <Package Name="BRS WTM"
-           Manufacturer="Bruno Saraiva"
+           Manufacturer="Criado por Ti-BrunoSaraiva @BRSinformatica"
            Version="$(Version)"
            UpgradeCode="7C3E9A12-4B8F-4D21-9E55-A1B2C3D4E5F6"
            Scope="perMachine"

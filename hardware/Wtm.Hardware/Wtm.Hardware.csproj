@@ -9,8 +9,8 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <Version>0.1.0</Version>
-    <Company>Bruno Saraiva</Company>
-    <Authors>Bruno Saraiva</Authors>
+    <Company>Criado por Ti-BrunoSaraiva @BRSinformatica</Company>
+    <Authors>Criado por Ti-BrunoSaraiva @BRSinformatica</Authors>
     <Product>BRS WTM hardware provider</Product>
     <Description>Read-only hardware sensors for BRS WTM.</Description>
     <Copyright>MIT licensed. See LICENSE for copyright notices.</Copyright>

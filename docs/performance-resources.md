@@ -12,10 +12,6 @@ Changing resources resets the content scroll to the top but retains the
 shared timeline window and selected timestamp. Inspection is transient and
 does not survive a restart. See [timeline controls](performance-timeline.md).
 
-Previews: [CPU tier filter](../screenshots/performance-cpu.png),
-[GPU engine search](../screenshots/performance-gpu.png),
-[compact CPU](../screenshots/performance-cpu-compact.png),
-[compact GPU search](../screenshots/performance-gpu-compact.png).
 
 ## CPU tiers
 
@@ -149,7 +145,7 @@ engine counters. Existing Overview and process-card navigation also passed.
 
 Clippy for all GUI targets/features passed with warnings denied, as did
 formatting, GUI build and private-item documentation with warnings denied.
-The serial GPU review passed with 180 images: five languages, two themes,
+The serial GPU review passed with 180 images: Portuguese and English, two themes,
 two sizes, all five focused resources and the existing live/inspect/gap/stale
 states. Compact fixtures scroll to the CPU filter and GPU search, assert that
 the controls are on screen, and verify that clicking/typing changes state.

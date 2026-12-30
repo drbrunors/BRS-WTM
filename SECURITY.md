@@ -1,69 +1,40 @@
-# Security policy
+# Política de segurança
 
-BRS WTM's service runs as LocalSystem and can change or terminate processes,
-so security issues are taken seriously.
+O serviço do BRS WTM roda como LocalSystem e pode alterar ou encerrar processos.
+Relatos de segurança são tratados com prioridade.
 
-## Reporting a vulnerability
+Criado por Ti-BrunoSaraiva @BRSinformatica
 
-Please **do not** open a public issue. Report privately through
-[GitHub security advisories](https://github.com/brswtm/brswtm/security/advisories/new)
-pelo contato do mantenedor. Include steps to reproduce and the
-affected version.
+## Como relatar uma vulnerabilidade
 
-## Supported versions
+Não abra uma issue pública. Envie o relato de forma privada ao mantenedor,
+Ti-BrunoSaraiva @BRSinformatica, pelo canal privado do repositório quando ele
+estiver publicado. Inclua os passos para reproduzir e a versão afetada.
 
-Only the latest release receives fixes.
+## Versões suportadas
 
-## Design notes
+Somente a versão mais recente recebe correções.
 
-- Control requests over the named pipe are accepted only from elevated
-  administrators. Interactive users can query basic status. Queries with
-  additional identity or session requirements are checked individually.
-- Process detail queries are executed while impersonating the client.
-- The pipe rejects remote clients, is created with
-  `FILE_FLAG_FIRST_PIPE_INSTANCE` and always keeps an instance open, and
-  clients verify that the server is the installed `BRS WTM` service.
-- The data directory (`%ProgramData%\BRSWTM`, containing `config.toml` and
-  the usage history) is writable only by SYSTEM and Administrators.
-- Core Windows processes, critical processes and BRS WTM itself can never be
-  throttled, suspended or terminated.
-- Automatic enforcement starts in dry-run mode, and Memory Guard needs a
-  separate opt-in. A working-set trim can be observed in Events. Actions
-  such as trims and process exits are one-time operations.
-- Telegram is disabled until configured by an administrator. Standard builds
-  support reporting and alerts. Remote process and service actions require a
-  custom service build, a local opt-in and an allowed private chat.
-  [Telegram operating modes](docs/telegram.md)
-- MCP runs on stdio in the CLI. Control tools require `--allow-control`
-  and process creation time, and still use the local caller's rights.
-  AI provider requests run in the user's session. [CLI, MCP and AI](docs/usage.md#cli)
+## Notas de desenho
 
-## Windows security tools
+- Pedidos de controle pelo pipe nomeado são aceitos apenas de administradores elevados. Usuários interativos podem consultar o estado básico.
+- Consultas de detalhe de processo são executadas com a identidade do cliente.
+- O pipe recusa clientes remotos, é criado com `FILE_FLAG_FIRST_PIPE_INSTANCE` e os clientes verificam que o servidor é o serviço `BRSWTM` instalado.
+- O diretório de dados (`%ProgramData%\BRSWTM`, com `config.toml` e o histórico de uso) só pode ser escrito por SYSTEM e Administradores.
+- Processos centrais do Windows, processos críticos e o próprio BRS WTM nunca podem ser limitados, suspensos ou encerrados.
+- A aplicação automática começa em modo de simulação, e o Memory Guard precisa de um aceite separado.
+- As ferramentas do sistema que alteram a máquina exigem administrador, confirmação e registro em `%ProgramData%\BRSWTM\logs\system-tools.log`.
 
-Task Manager replacement and executable blocking write explicit Image File
-Execution Options (IFEO) registrations. Firewall blocking creates named
-Windows Firewall rules. Full process dumps are a user-requested diagnostic
-and can contain secrets. These operations can be visible to endpoint security
-products. [Task Manager integration and restore](docs/task-manager.md)
+## Ferramentas de segurança do Windows
 
-For a suspected false positive, record the release, artifact SHA-256,
-detection name and the user action that preceded it. Keep normal Windows
-protections enabled and submit the verified artifact through the security
-vendor's reporting channel. [Verify BRS WTM](docs/installation.md) ·
-[Microsoft file submission](https://www.microsoft.com/en-us/wdsi/filesubmission)
+A substituição do Gerenciador de Tarefas e o bloqueio de executáveis gravam registros explícitos em Image File Execution Options (IFEO). O bloqueio por firewall cria regras nomeadas no Firewall do Windows. Dumps completos de processo são um diagnóstico pedido pelo usuário e podem conter segredos. Essas operações podem ser visíveis a produtos de segurança. [Integração com o Gerenciador de Tarefas](docs/task-manager.md)
 
-## Service compatibility and review
+Em caso de falso positivo, registre a versão, o SHA-256 do artefato, o nome da detecção e a ação do usuário que a antecedeu. Mantenha as proteções normais do Windows e envie o artefato verificado pelo canal do fabricante. [Instalar e verificar](docs/installation.md) · [Envio de arquivo à Microsoft](https://www.microsoft.com/en-us/wdsi/filesubmission)
 
-The GUI and service negotiate an exact IPC protocol before processing
-requests. The release notes record each protocol change. Upgrade the GUI,
-CLI and service together to acquire behavior changes on both sides. After a
-protocol change, a mismatched GUI can run locally while service operations
-require a matching installation.
+## Compatibilidade do serviço
 
-When changing an IPC request, response, or nested type, review its postcard
-encoding and enum order. Preserve the existing byte layout when possible and
-bump the protocol for incompatible changes. Document the affected upgrade in
-the changelog. [Install and upgrade](docs/installation.md)
+A interface e o serviço negociam um protocolo IPC exato antes de processar pedidos. Atualize a interface, a linha de comando e o serviço juntos. Depois de uma mudança de protocolo, uma interface incompatível pode rodar localmente, mas as operações do serviço exigem uma instalação correspondente.
 
-The [security review scope](docs/security-review-scope.md) identifies the
-trust boundaries and verification targets for a source review.
+Ao alterar um pedido, uma resposta ou um tipo aninhado do IPC, revise a codificação postcard e a ordem dos enums. Preserve o layout de bytes quando possível e incremente o protocolo em mudanças incompatíveis. Documente a atualização no changelog. [Instalação e atualização](docs/installation.md)
+
+O [escopo da revisão de segurança](docs/security-review-scope.md) identifica as fronteiras de confiança e os alvos de verificação de uma revisão do código.

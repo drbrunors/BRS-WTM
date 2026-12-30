@@ -7,7 +7,6 @@ contents have padding. Panels use 10×8 logical pixels, table cells 6 pixels
 horizontally, controls 8×4 pixels, and related controls use small 6×4 gaps.
 One-pixel borders and separators distinguish adjoining surfaces and table cells.
 Forms use section cards and aligned labels rather than a box around every field.
-See the [screen-by-screen review](ui-screen-review.md).
 Chart axes, tree indentation, icon allocations and control/row heights retain
 the space needed to convey their meaning and accept input.
 
@@ -72,11 +71,5 @@ Pinned inspection and sampling-gap behavior remain available.
 The new preferences are stored with the local window state. Older state files
 receive compatible defaults. Each settings page retains its own scroll offset.
 Native startup, administrator and Task Manager integration settings remain
-under **This window**. Service configuration and Telegram retain their existing
-pages and permission checks.
-
-Source previews use synthetic data and the actual egui renderer:
-[process workspace](../screenshots/processes.png),
-[appearance](../screenshots/settings-appearance.png),
-[process preferences](../screenshots/settings-workspace.png),
-[chart preferences](../screenshots/settings-charts.png).
+under **This window**. Service configuration keeps its own page and
+permission checks.

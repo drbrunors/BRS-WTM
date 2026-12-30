@@ -66,7 +66,7 @@ with Microsoft before step 1.
    GitHub OIDC federated credential with issuer
    `https://token.actions.githubusercontent.com`, audience
    `api://AzureADTokenExchange` and subject
-   `repo:BRS WTM/BRS WTM:environment:windows-signing`.
+   `repo:OWNER/BRS-WTM:environment:windows-signing`.
 5. Assign that principal **Artifact Signing Certificate Profile Signer** at
    the specific certificate-profile scope. Do not use a client secret or export
    a certificate/private key for this workflow.
@@ -77,7 +77,7 @@ with Microsoft before step 1.
 
 ## Corporate metadata
 
-BRS WTM is created by Ti-BrunoSaraiva @BRSinformatica. Windows
+BRS WTM is maintained by Ti-BrunoSaraiva @BRSinformatica. Windows
 CompanyName and MSI Manufacturer identify that maintainer. Authenticode publisher
 verification still uses the exact subject of the configured signing certificate;
 metadata alone does not issue or change a certificate. Use the actual-case
@@ -126,7 +126,7 @@ To verify a future release after downloading it:
 ```powershell
 scripts/ci/verify-signatures.ps1 -Path .\brswtm.exe,.\brs.exe,.\brswtm-service.exe,.\hardware\brswtm-hardware.exe -ExpectedPublisher 'EXACT VALIDATED COMPANY NAME' -RequireTimestamp
 scripts/ci/verify-signatures.ps1 -Path .\BRSWTM-VERSION-x64.msi -ExpectedPublisher 'EXACT VALIDATED COMPANY NAME' -RequireTimestamp
-gh attestation verify .\BRSWTM-VERSION-x64.msi --repo brswtm/brswtm --signer-workflow brswtm/brswtm/.github/workflows/release.yml --deny-self-hosted-runners
+gh attestation verify .\BRSWTM-VERSION-x64.msi --repo OWNER/BRS-WTM --signer-workflow OWNER/BRS-WTM/.github/workflows/release.yml --deny-self-hosted-runners
 ```
 
 No real Azure signing can be certified until the owner completes validation,

@@ -4,9 +4,6 @@ The workspace keeps global system context visible while inspecting individual
 processes. Its inspector uses existing snapshots and adds no sampler, native
 query, service operation or hardware write.
 
-Source previews: [wide workspace](../screenshots/workspace-system.png),
-[pinned compact inspector](../screenshots/workspace-system-compact.png),
-[Turkish light theme at 150% DPI](../screenshots/workspace-system-hidpi.png).
 
 ## Inspector
 
@@ -66,18 +63,15 @@ SQLite recorder; file ownership needs a bounded worker with cancellation and
 process creation-time identity. Presentation work does not implement those
 backend features.
 
-See the [desktop plan](desktop-experience-plan.md) and
-[column layout guide](process-columns.md).
+See the [column layout guide](process-columns.md).
 
 ## Local validation — 2026-11-10
 
 - GUI tests: 229 passed, two existing ignored tests.
 - GUI Clippy (all targets/features), format, private-item documentation with
   warnings denied, and GUI build: passed.
-- Current screen review: 232 English full-state renders and 144 Turkish
-  primary/scroll renders at 150% DPI, both themes and viewport sizes. All 376
-  passed PNG signature, dimensions, chunk CRC and bounded pixel decoding checks.
-  See the [screen review](ui-screen-review.md) for the per-page checklist.
+- Current screen review: English and Portuguese renders at 150% DPI, both
+  themes and viewport sizes.
 - Interaction checks cover copying, process/system transitions, saved/unknown
   modes, filtered global totals, non-overlapping headers, missing counters,
   preference persistence and reset, profiles/editor navigation, chart controls

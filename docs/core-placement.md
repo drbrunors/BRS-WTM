@@ -191,7 +191,7 @@ reserved cores that would leave fewer than one core for everything else.
   which apps would get which processors. The page calls the three kinds
   *Keep on cores*, *Keep apart* and *Reserve cores*; the event log and
   `brs cores` keep the TOML names (`pin`, `separate`, `reserve_cores`),
-  which the window translates. In all 26 languages.
+  which the window translates. In Portuguese and English.
 
 ## Phases
 
@@ -202,7 +202,7 @@ reserved cores that would leave fewer than one core for everything else.
    paths. Done.
 3. Protocol 19, status, `brs cores`. Done.
 4. The Cores page, its editor and preview; translations. Done.
-5. Review renders in English, Turkish and German; 0.37.0.
+5. Review renders in Portuguese and English.
 
 Tests prove failure paths through seams (a CPU Set writer passed in), not
 by starving the machine.

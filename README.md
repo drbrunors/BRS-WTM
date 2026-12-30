@@ -6,16 +6,16 @@
 
 <p align="center"><b>Gerenciador de tarefas e ferramentas de suporte para PCs Windows de loja.</b></p>
 
-BRS WTM é um gerenciador de tarefas e ferramentas de suporte para PCs Windows, criado por Ti-BrunoSaraiva @BRSinformatica para cerca de 21 lojas (cerca de 63 PCs).
-
-O código permanece sob a licença MIT. Consulte [LICENSE](LICENSE).
+BRS WTM acompanha processos, serviços, desempenho e hardware, e reúne ações de suporte usadas no dia a dia de cerca de 21 lojas (cerca de 63 PCs Windows).
 
 A interface padrão é o português do Brasil. O inglês continua disponível.
 
-## O que o programa faz
+Criado por Ti-BrunoSaraiva @BRSinformatica
+
+## Recursos
 
 - Lista processos, serviços, inicialização, portas, discos e desempenho, no estilo de um gerenciador de tarefas.
-- Mantém o serviço `BRSWTM`, com a identidade BRS WTM.
+- Mantém o serviço `BRSWTM` para limites, regras e histórico.
 - Mostra sensores somente para leitura.
 - Na aba **Ferramentas do Sistema**, e no comando `brs tools`, oferece ações de suporte:
   - estado da máquina: nome, Windows, compilação, tempo ligado, último boot e ativação
@@ -30,6 +30,64 @@ A interface padrão é o português do Brasil. O inglês continua disponível.
 
 Ações que alteram o sistema pedem confirmação, exigem administrador e são registradas em `%ProgramData%\BRSWTM\logs\system-tools.log`.
 
+Não há capturas de tela neste repositório.
+
+## Requisitos
+
+- Windows 10 1809 ou posterior, ou Windows 11, 64 bits.
+- Para compilar: Rust (a versão está em `rust-toolchain.toml`), .NET 8 SDK e o WiX indicado em `dotnet-tools.json`.
+
+## Instalação
+
+### MSI
+
+O instalador `BRSWTM-0.1.0-x64.msi` coloca o aplicativo e o serviço em `Program Files\BRS WTM`, adiciona `brs` ao PATH e cria o atalho no menu Iniciar. O Windows pede aprovação de administrador.
+
+### ZIP
+
+Extraia o arquivo `brswtm-x86_64-pc-windows-msvc.zip` e abra `brswtm.exe`. O serviço pode ser instalado depois com `brswtm-service.exe install`, em uma pasta que só administradores possam alterar.
+
+## Uso da interface
+
+Abra **BRS WTM** no menu Iniciar. A janela mostra visão geral, processos, desempenho, sensores e as ferramentas do sistema. Clique com o botão direito em um processo para as ações. O selo no canto superior indica se a janela está ligada ao serviço; execute como administrador para enviar comandos pelo serviço.
+
+A aba **Sobre** mostra a versão e a autoria.
+
+## Uso da linha de comando `brs`
+
+```powershell
+brs list --sort mem -n 20
+brs top
+brs info chrome
+brs sensors --json
+brs tools status
+brs tools inventory --json
+brs tools inventory --csv
+brs tools clean
+brs tools sfc --yes
+```
+
+`brs tools` sem argumentos lista os subcomandos. Ações que alteram o sistema pedem `--yes` e administrador.
+
+## Ferramentas do sistema
+
+| Comando | Função |
+|---|---|
+| `brs tools status` | Nome, Windows, tempo ligado e ativação |
+| `brs tools inventory` | Inventário de hardware, discos, rede e programas |
+| `brs tools clean` | Varredura de temporários; `--apply` limpa |
+| `brs tools flush-dns` | Limpa o cache DNS |
+| `brs tools renew-ip` | Libera e renova o DHCP |
+| `brs tools net-reset` | Limpa DNS e redefine Winsock/TCP-IP |
+| `brs tools sfc` | Executa `sfc /scannow` |
+| `brs tools dism` | Executa DISM RestoreHealth |
+| `brs tools wu-repair` | Repara o Windows Update |
+| `brs tools spooler` | Reinicia o spooler e limpa a fila |
+| `brs tools restore-point` | Cria um ponto de restauração |
+| `brs tools chkdsk C:` | Verifica um volume |
+
+As mesmas ações estão na aba **Ferramentas do Sistema**.
+
 ## Identidade nesta máquina
 
 | Item | Nome |
@@ -43,28 +101,11 @@ Ações que alteram o sistema pedem confirmação, exigem administrador e são r
 | Registro | `Software\BRSWTM` |
 | Instalação | `BRS WTM` |
 
-Esses nomes usam a identidade BRS WTM (`BRS WTM`, `%ProgramData%\BRSWTM`).
-
-## Instalar no Windows
-
-Windows 10 1809 ou posterior, ou Windows 11, 64 bits.
-
-- **MSI**: instala o aplicativo e o serviço. Pede aprovação de administrador.
-- **ZIP**: extraia e abra `brswtm.exe`.
-
-```powershell
-brs list --sort mem -n 20
-brs tools status
-brs tools inventory --json
-brs tools clean
-brs tools sfc --yes
-```
-
 O serviço lê `%ProgramData%\BRSWTM\config.toml`.
 
-## Gerar o instalador no Windows
+## Como compilar
 
-Pré-requisitos: Rust (a versão está em `rust-toolchain.toml`), .NET 8 SDK e o WiX indicado em `dotnet-tools.json`.
+No Windows, com os pré-requisitos instalados:
 
 ```powershell
 cargo build --locked --release --workspace
@@ -85,7 +126,7 @@ Copy-Item README.md, LICENSE, CHANGELOG.md dist\brswtm
 Compress-Archive -Path dist\brswtm\* -DestinationPath dist\brswtm-x86_64-pc-windows-msvc.zip -Force
 ```
 
-O CI em `.github/workflows/ci.yml` repete a compilação, o MSI e o ZIP em `windows-latest`.
+O CI em `.github/workflows/ci.yml` repete a compilação, o MSI e o ZIP em `windows-latest`. O fluxo de release em `.github/workflows/release.yml` publica os mesmos artefatos quando uma tag `v*` é enviada.
 
 ## Desenvolvimento
 
@@ -96,7 +137,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-## Arquitetura
+## Estrutura dos crates
 
 | Crate | Função |
 |---|---|
@@ -108,8 +149,10 @@ cargo test --workspace
 | `wtm-gui` | Aplicativo egui (`brswtm.exe`) |
 | `wtm-cli` | Linha de comando (`brs.exe`) |
 
-## Licença
+Os nomes internos dos crates permanecem `wtm-*`. Os binários, o serviço e os dados usam a identidade BRS WTM.
 
-[MIT](LICENSE). Copyright (c) 2026 Ti-BrunoSaraiva @BRSinformatica.
+## Licença e autor
 
-Criado por Ti-BrunoSaraiva @BRSinformatica.
+[MIT](LICENSE).
+
+Criado por Ti-BrunoSaraiva @BRSinformatica

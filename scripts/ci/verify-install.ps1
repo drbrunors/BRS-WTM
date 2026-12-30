@@ -47,9 +47,8 @@ Assert (Test-Path (Join-Path $InstallDir 'hardware/PROVIDER-NOTICES.txt')) 'hard
 Assert (Test-Path (Join-Path $InstallDir 'docs/hardware.md')) 'hardware guide installed'
 Assert (Test-Path (Join-Path $InstallDir 'docs/cpu-controls.md')) 'CPU topology and power guide installed'
 Assert (Test-Path (Join-Path $InstallDir 'docs/localization.md')) 'Language support guide installed'
-Assert (Test-Path (Join-Path $InstallDir 'docs/docker.md')) 'Docker monitoring guide installed'
 Assert (Test-Path (Join-Path $InstallDir 'docs/task-manager.md')) 'Task Manager integration guide installed'
-foreach ($guide in 'installation', 'usage', 'configuration', 'memory-guard', 'telegram') {
+foreach ($guide in 'installation', 'usage', 'configuration', 'memory-guard') {
     Assert (Test-Path (Join-Path $InstallDir "docs/$guide.md")) "$guide guide installed"
 }
 if ($Mode -eq 'script') {

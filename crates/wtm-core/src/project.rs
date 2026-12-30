@@ -3,7 +3,8 @@
 pub const HOMEPAGE: &str = "";
 pub const REPOSITORY: &str = "";
 pub const ORGANIZATION_URL: &str = "";
-pub const MAINTAINER: &str = "Bruno Saraiva";
+pub const AUTHORSHIP: &str = "Criado por Ti-BrunoSaraiva @BRSinformatica";
+pub const MAINTAINER: &str = AUTHORSHIP;
 pub const LOCATION: &str = "Brasil";
 pub const PUBLIC_REPOSITORY: &str = REPOSITORY;
 pub const LATEST_RELEASE: &str = "";

@@ -4,8 +4,7 @@
 /.wix
 /hardware/**/bin/
 /hardware/**/obj/
-
-
+*.pdb
 
 .temp_files/
 .claude/*
@@ -15,3 +14,9 @@
 
 .wrongstack/
 acp-sessions/
+
+.vs/
+.idea/
+*.user
+Thumbs.db
+Desktop.ini

@@ -3,7 +3,7 @@
 ## MSI
 
 Download the versioned `BRSWTM-VERSION-x64.msi` and its `.sha256` file from
-[GitHub Releases](https://github.com/BRS WTM/BRS WTM/releases/latest). The MSI
+the release page of this repository. The MSI
 installs the GUI, CLI and governor service in Program Files, adds the command
 to PATH and creates a Start Menu shortcut. Windows asks for elevation.
 
@@ -17,8 +17,8 @@ $expected = ((Get-Content -LiteralPath "$msi.sha256" -Raw).Trim() -split '\s+')[
 $actual = (Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash
 if ($actual -ne $expected) { throw 'MSI checksum mismatch' }
 
-gh attestation verify $msi --repo BRS WTM/BRS WTM `
-  --signer-workflow BRS WTM/BRS WTM/.github/workflows/release.yml `
+gh attestation verify $msi --repo OWNER/BRS-WTM `
+  --signer-workflow OWNER/BRS-WTM/.github/workflows/release.yml `
   --source-ref "refs/tags/v$version" --deny-self-hosted-runners
 if ($LASTEXITCODE -ne 0) { throw 'MSI provenance verification failed' }
 ```
@@ -26,8 +26,7 @@ if ($LASTEXITCODE -ne 0) { throw 'MSI provenance verification failed' }
 The published SHA-256 checks that the downloaded bytes match the release
 checksum. The attestation additionally checks that those bytes came from the
 expected workflow and tag. This step uses an authenticated GitHub CLI.
-[GitHub CLI verification options](https://cli.github.com/manual/gh_attestation_verify) ·
-[Historical 0.28.0 verification](release-provenance.md)
+[GitHub CLI verification options](https://cli.github.com/manual/gh_attestation_verify)
 
 After successful verification, open the MSI or run `msiexec /i $msi`. To
 upgrade the GUI, CLI and service together, close the GUI and run the new MSI.
@@ -81,14 +80,14 @@ A script upgrade must target the directory of the registered BRS WTM service.
 ## Build from source
 
 ```powershell
-git clone https://github.com/BRS WTM/BRS WTM
-cd BRS WTM
+git clone <url-do-repositorio>
+cd BRS-WTM
 cargo build --locked --release --workspace
 ./scripts/build-hardware.ps1 -OutputDir target/release/hardware
 ```
 
 The hardware helper is optional. See [hardware setup](hardware.md) for its
-.NET build requirement and [Telegram](telegram.md) for custom build profiles.
+.NET build requirement.
 
 ## Dark or broken window
 

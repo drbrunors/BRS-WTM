@@ -540,7 +540,7 @@ mod tests {
 
     #[test]
     fn repository_transfer_keeps_discovery_and_asset_pairs_on_the_same_identity() {
-        for repository in ["example/brs-wtm", "brswtm/brswtm"] {
+        for repository in ["example/brs-wtm", "example/brs-wtm-next"] {
             let base = format!("https://github.com/{repository}/releases");
             let installer = format!("{base}/download/v0.28.0/BRSWTM-0.28.0{INSTALLER_SUFFIX}");
             let json = serde_json::json!({
@@ -774,10 +774,10 @@ mod tests {
             name: name.into(),
             subject: format!("CN={name}, O={name}, L={place}, C=EE"),
         };
-        let ours = signed("Ti-BrunoSaraiva @BRSinformatica", "Tallinn");
-        let other = signed("Someone Else", "Tallinn");
+        let ours = signed("BRS Informatica", "Brasilia");
+        let other = signed("Someone Else", "Brasilia");
         // Another company of the same name, validated elsewhere.
-        let namesake = signed("Ti-BrunoSaraiva @BRSinformatica", "Tartu");
+        let namesake = signed("BRS Informatica", "Recife");
         let broken = Unusable("tampered".into());
         // Unsigned builds take what the checksum allows, as before.
         assert_eq!(publisher_policy(&Unsigned, &Unsigned), Ok(false));
@@ -785,10 +785,10 @@ mod tests {
         // A signed build takes only its own publisher, and says so.
         assert_eq!(publisher_policy(&ours, &ours.clone()), Ok(true));
         let refused = publisher_policy(&ours, &namesake).unwrap_err();
-        assert!(refused.contains("L=Tartu"), "{refused}");
+        assert!(refused.contains("L=Recife"), "{refused}");
         let refused = publisher_policy(&ours, &other).unwrap_err();
         assert!(
-            refused.contains("signed by Someone Else, not by Ti-BrunoSaraiva @BRSinformatica"),
+            refused.contains("signed by Someone Else, not by BRS Informatica"),
             "{refused}"
         );
         assert!(refused.contains("release from its page"), "{refused}");

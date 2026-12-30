@@ -5,8 +5,7 @@ inventory and interactive uninstall, then package-manager updates. This takes
 priority over the earlier disk-health-first order in the hardware product plan.
 Version 0.29.0 also implements disk health, battery, device-specific
 telemetry, Store registrations and reviewed package updates. The sections below
-describe the 0.28.0 baseline; see [current implementation and limits](product-expansion.md)
-for the newer work and its separate native/VM validation boundaries.
+describe the hardware inventory and installed-application baseline.
 
 ## Hardware specifications
 
@@ -23,7 +22,6 @@ and 1024 bytes per field. Refresh is disabled while collection is in flight.
 Copy uses the same formatted inventory, including partial category failures.
 No serial numbers, device secrets or registry product keys are collected.
 
-![Hardware specifications](../screenshots/hardware-specifications.png)
 
 ## Installed apps
 
@@ -46,7 +44,6 @@ an 8-MiB retained-string budget. Local registry calls themselves are synchronous
 on the worker. Inaccessible roots and reached scan limits produce a partial
 result. A single in-flight worker prevents repeated refresh/launch queues.
 
-![Installed desktop applications](../screenshots/installed-apps.png)
 
 ### Uninstall behavior
 
@@ -68,7 +65,6 @@ No uninstaller is launched during automated tests. Pure plans and injectable
 re-read/launch seams prove rejection, cancellation and handoff behavior. Native
 smoke reads inventory only. Installer mutation proofs belong in disposable VMs.
 
-![Uninstaller confirmation](../screenshots/installed-apps-confirmation.png)
 
 ## Package updates beyond 0.28.0
 
