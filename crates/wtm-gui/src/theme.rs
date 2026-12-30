@@ -1,0 +1,3277 @@
+//! The look of BRS WTM: colours, the light and dark styles, and drawing
+//! helpers shared by the tabs (cards, sparklines, ring gauges).
+
+use std::collections::VecDeque;
+
+use eframe::egui::{
+    self, Color32, CornerRadius, Margin, Pos2, Rect, RichText, Shape, Stroke, Theme, Ui, Vec2,
+    epaint,
+};
+
+/// The logo's orange.
+pub const ACCENT: Color32 = Color32::from_rgb(222, 120, 60);
+
+thread_local! {
+    static FRAPPE_HUES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Keeps [`cpu`], [`good`] and the other resource and state colours on the
+/// hues of `ctx`'s theme until it is dropped: Catppuccin Frappé's own, or
+/// the ones of the other themes. The window takes one for each frame.
+pub struct HueScope(bool, std::marker::PhantomData<std::rc::Rc<()>>);
+
+pub fn hue_scope(ctx: &egui::Context) -> HueScope {
+    HueScope(
+        FRAPPE_HUES.with(|c| c.replace(is_frappe(ctx))),
+        std::marker::PhantomData,
+    )
+}
+
+impl Drop for HueScope {
+    fn drop(&mut self) {
+        FRAPPE_HUES.with(|c| c.set(self.0));
+    }
+}
+
+macro_rules! hues {
+    ($($(#[$doc:meta])* $name:ident: $other:expr, $frappe:expr;)*) => {$(
+        $(#[$doc])*
+        pub fn $name() -> Color32 {
+            if FRAPPE_HUES.with(std::cell::Cell::get) {
+                $frappe
+            } else {
+                $other
+            }
+        }
+    )*};
+}
+
+hues! {
+    cpu: Color32::from_rgb(56, 139, 230), frappe::BLUE;
+    memory: Color32::from_rgb(160, 108, 213), frappe::MAUVE;
+    gpu: Color32::from_rgb(63, 185, 80), frappe::GREEN;
+    net_rx: Color32::from_rgb(20, 170, 170), frappe::TEAL;
+    net_tx: Color32::from_rgb(230, 150, 40), frappe::PEACH;
+    disk_read: Color32::from_rgb(90, 160, 60), frappe::SAPPHIRE;
+    disk_write: Color32::from_rgb(220, 90, 90), frappe::MAROON;
+    good: Color32::from_rgb(80, 180, 100), frappe::GREEN;
+    warn: Color32::from_rgb(230, 140, 40), frappe::YELLOW;
+    bad: Color32::from_rgb(220, 70, 70), frappe::RED;
+}
+
+/// Theme choice shown in Settings. OLED uses egui's dark mode with true-black
+/// surfaces so those pixels stay switched off on an OLED display. Catppuccin
+/// Frappé uses egui's dark mode with the Frappé palette. The choice is
+/// persisted by name; a build that does not know the name falls back to
+/// egui's own stored light or dark preference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum AppTheme {
+    #[default]
+    System,
+    Light,
+    Dark,
+    Oled,
+    Frappe,
+}
+
+const APP_THEME_KEY: &str = "app-theme";
+
+impl AppTheme {
+    pub fn load(ctx: &egui::Context) -> Self {
+        crate::kept::load(ctx, egui::Id::unique(APP_THEME_KEY)).unwrap_or_else(|| {
+            match ctx.options(|o| o.theme_preference) {
+                egui::ThemePreference::System => Self::System,
+                egui::ThemePreference::Light => Self::Light,
+                egui::ThemePreference::Dark => Self::Dark,
+            }
+        })
+    }
+
+    /// Persist the choice, set egui's matching theme, then restyle it: egui
+    /// replaces its visuals on a theme change, so `apply` has to run last.
+    pub fn apply(self, ctx: &egui::Context) {
+        crate::kept::store(ctx, egui::Id::unique(APP_THEME_KEY), self);
+        let preference = match self {
+            Self::System => egui::ThemePreference::System,
+            Self::Light => egui::ThemePreference::Light,
+            Self::Dark | Self::Oled | Self::Frappe => egui::ThemePreference::Dark,
+        };
+        ctx.set_theme(preference);
+        apply(ctx);
+    }
+
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::System => "System",
+            Self::Light => "Light",
+            Self::Dark => "Dark",
+            Self::Oled => "OLED",
+            Self::Frappe => "Catppuccin Frappé",
+        }
+    }
+}
+
+pub fn is_oled(ctx: &egui::Context) -> bool {
+    AppTheme::load(ctx) == AppTheme::Oled
+}
+
+pub fn is_frappe(ctx: &egui::Context) -> bool {
+    AppTheme::load(ctx) == AppTheme::Frappe
+}
+
+/// The Catppuccin Frappé palette, <https://catppuccin.com/palette/>.
+/// Copyright (c) 2021 Catppuccin, MIT License.
+mod frappe {
+    use eframe::egui::Color32;
+
+    pub const RED: Color32 = Color32::from_rgb(0xE7, 0x82, 0x84);
+    pub const MAROON: Color32 = Color32::from_rgb(0xEA, 0x99, 0x9C);
+    pub const PEACH: Color32 = Color32::from_rgb(0xEF, 0x9F, 0x76);
+    pub const YELLOW: Color32 = Color32::from_rgb(0xE5, 0xC8, 0x90);
+    pub const GREEN: Color32 = Color32::from_rgb(0xA6, 0xD1, 0x89);
+    pub const TEAL: Color32 = Color32::from_rgb(0x81, 0xC8, 0xBE);
+    pub const SAPPHIRE: Color32 = Color32::from_rgb(0x85, 0xC1, 0xDC);
+    pub const BLUE: Color32 = Color32::from_rgb(0x8C, 0xAA, 0xEE);
+    pub const MAUVE: Color32 = Color32::from_rgb(0xCA, 0x9E, 0xE6);
+    pub const TEXT: Color32 = Color32::from_rgb(0xC6, 0xD0, 0xF5);
+    pub const SUBTEXT1: Color32 = Color32::from_rgb(0xB5, 0xBF, 0xE2);
+    pub const OVERLAY0: Color32 = Color32::from_rgb(0x73, 0x79, 0x94);
+    pub const SURFACE2: Color32 = Color32::from_rgb(0x62, 0x68, 0x80);
+    pub const SURFACE1: Color32 = Color32::from_rgb(0x51, 0x57, 0x6D);
+    pub const SURFACE0: Color32 = Color32::from_rgb(0x41, 0x45, 0x59);
+    pub const BASE: Color32 = Color32::from_rgb(0x30, 0x34, 0x46);
+    pub const MANTLE: Color32 = Color32::from_rgb(0x29, 0x2C, 0x3C);
+    pub const CRUST: Color32 = Color32::from_rgb(0x23, 0x26, 0x34);
+}
+
+/// Accent color choice shown in Settings: BRS WTM's signature orange, live
+/// sync with Windows' active accent color, curated presets, or a custom RGB
+/// color.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum AccentChoice {
+    #[default]
+    Default,
+    System,
+    Blue,
+    Teal,
+    Green,
+    Purple,
+    Rose,
+    Amber,
+    Custom([u8; 3]),
+}
+
+const ACCENT_CHOICE_KEY: &str = "app-accent-choice";
+const ACCENT_COLOR_KEY: &str = "app-accent-resolved";
+
+impl AccentChoice {
+    pub const PRESETS: [Self; 7] = [
+        Self::Default,
+        Self::Blue,
+        Self::Teal,
+        Self::Green,
+        Self::Purple,
+        Self::Rose,
+        Self::Amber,
+    ];
+
+    pub fn load(ctx: &egui::Context) -> Self {
+        crate::kept::load(ctx, egui::Id::unique(ACCENT_CHOICE_KEY)).unwrap_or_default()
+    }
+
+    pub fn apply(self, ctx: &egui::Context) {
+        crate::kept::store(ctx, egui::Id::unique(ACCENT_CHOICE_KEY), self);
+        apply(ctx);
+    }
+
+    pub fn resolve(self) -> Color32 {
+        match self {
+            Self::Default => ACCENT,
+            Self::System => wtm_core::window::system_accent_color()
+                .map(|[r, g, b]| Color32::from_rgb(r, g, b))
+                .unwrap_or(ACCENT),
+            Self::Blue => Color32::from_rgb(56, 139, 230),
+            Self::Teal => Color32::from_rgb(20, 170, 170),
+            Self::Green => Color32::from_rgb(63, 185, 80),
+            Self::Purple => Color32::from_rgb(154, 108, 224),
+            Self::Rose => Color32::from_rgb(224, 82, 99),
+            Self::Amber => Color32::from_rgb(229, 160, 13),
+            Self::Custom([r, g, b]) => Color32::from_rgb(r, g, b),
+        }
+    }
+
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::Default => "Rust orange",
+            Self::System => "Windows accent",
+            Self::Blue => "Blue",
+            Self::Teal => "Teal",
+            Self::Green => "Green",
+            Self::Purple => "Purple",
+            Self::Rose => "Rose",
+            Self::Amber => "Amber",
+            Self::Custom(_) => "Custom color",
+        }
+    }
+}
+
+/// The active UI accent color for this `egui::Context`.
+pub fn accent(ctx: &egui::Context) -> Color32 {
+    if let Some(color) = ctx.data(|d| d.get_temp::<Color32>(egui::Id::unique(ACCENT_COLOR_KEY))) {
+        return color;
+    }
+    AccentChoice::load(ctx).resolve()
+}
+
+/// Re-reads the Windows system accent color when syncing with Windows is active.
+/// Returns `true` when the resolved color changed and styles were updated.
+pub fn sync_system_accent(ctx: &egui::Context) -> bool {
+    if AccentChoice::load(ctx) != AccentChoice::System {
+        return false;
+    }
+    let next = AccentChoice::System.resolve();
+    let current = ctx.data(|d| d.get_temp::<Color32>(egui::Id::unique(ACCENT_COLOR_KEY)));
+    if current != Some(next) {
+        apply(ctx);
+        true
+    } else {
+        false
+    }
+}
+
+fn blend_color(base: Color32, tint: Color32, amount: f32) -> Color32 {
+    let t = amount.clamp(0.0, 1.0);
+    let inv = 1.0 - t;
+    Color32::from_rgb(
+        (f32::from(base.r()) * inv + f32::from(tint.r()) * t).round() as u8,
+        (f32::from(base.g()) * inv + f32::from(tint.g()) * t).round() as u8,
+        (f32::from(base.b()) * inv + f32::from(tint.b()) * t).round() as u8,
+    )
+}
+
+fn relative_luminance(c: Color32) -> f32 {
+    let channel = |v: u8| {
+        let v = f32::from(v) / 255.0;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    channel(c.r()) * 0.2126 + channel(c.g()) * 0.7152 + channel(c.b()) * 0.0722
+}
+
+fn contrast_ratio(a: Color32, b: Color32) -> f32 {
+    let (a, b) = (relative_luminance(a), relative_luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// Crisp foreground ink (black or white) over a solid accent fill, always
+/// meeting WCAG AA 4.5:1 contrast for any RGB background.
+pub fn on_accent(bg: Color32) -> Color32 {
+    if contrast_ratio(Color32::BLACK, bg) > contrast_ratio(Color32::WHITE, bg) {
+        Color32::BLACK
+    } else {
+        Color32::WHITE
+    }
+}
+
+/// Adjusts `color` toward `target` only as far as needed to achieve at least
+/// `min_ratio` contrast against every background in `backgrounds`.
+fn ensure_contrast(
+    color: Color32,
+    backgrounds: &[Color32],
+    target: Color32,
+    min_ratio: f32,
+) -> Color32 {
+    if backgrounds
+        .iter()
+        .all(|&bg| contrast_ratio(color, bg) >= min_ratio)
+    {
+        return color;
+    }
+    let mut lo = 0.0_f32;
+    let mut hi = 1.0_f32;
+    let mut best = target;
+    for _ in 0..16 {
+        let mid = (lo + hi) * 0.5;
+        let candidate = blend_color(color, target, mid);
+        if backgrounds
+            .iter()
+            .all(|&bg| contrast_ratio(candidate, bg) >= min_ratio)
+        {
+            best = candidate;
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    best
+}
+
+// Shared by the renderer and the link contrast calculation.
+const DARK_CANVAS: Color32 = Color32::from_rgb(18, 22, 30);
+const DARK_CARD: Color32 = Color32::from_rgb(29, 35, 46);
+const LIGHT_CANVAS: Color32 = Color32::from_rgb(241, 244, 249);
+
+fn selection_bg(accent: Color32, dark: bool, oled: bool) -> Color32 {
+    if oled {
+        if accent == ACCENT {
+            Color32::from_rgb(64, 32, 16)
+        } else {
+            blend_color(Color32::BLACK, accent, 0.22)
+        }
+    } else if dark {
+        if accent == ACCENT {
+            Color32::from_rgb(55, 40, 34)
+        } else {
+            blend_color(DARK_CANVAS, accent, 0.16)
+        }
+    } else if accent == ACCENT {
+        Color32::from_rgb(255, 241, 228)
+    } else {
+        blend_color(Color32::WHITE, accent, 0.12)
+    }
+}
+
+fn hyperlink_color(accent: Color32, dark: bool, oled: bool) -> Color32 {
+    if dark {
+        let surfaces = if oled {
+            [Color32::BLACK, Color32::from_rgb(8, 8, 8)]
+        } else {
+            [DARK_CANVAS, DARK_CARD]
+        };
+        ensure_contrast(accent, &surfaces, Color32::WHITE, 4.5)
+    } else {
+        let base = if accent == ACCENT {
+            Color32::from_rgb(157, 67, 20)
+        } else {
+            blend_color(Color32::BLACK, accent, 0.65)
+        };
+        ensure_contrast(base, &[LIGHT_CANVAS, Color32::WHITE], Color32::BLACK, 4.5)
+    }
+}
+
+fn primary_action_fills(accent: Color32) -> (Color32, Color32, Color32, Color32) {
+    if accent == ACCENT {
+        return (
+            Color32::from_rgb(153, 71, 31),
+            Color32::from_rgb(175, 83, 35),
+            Color32::from_rgb(132, 58, 25),
+            Color32::WHITE,
+        );
+    }
+    let resting = blend_color(Color32::BLACK, accent, 0.72);
+    let hover = blend_color(Color32::BLACK, accent, 0.82);
+    let active = blend_color(Color32::BLACK, accent, 0.62);
+    let fg = on_accent(resting);
+    let target = if fg == Color32::WHITE {
+        Color32::BLACK
+    } else {
+        Color32::WHITE
+    };
+    (
+        ensure_contrast(resting, &[fg], target, 4.5),
+        ensure_contrast(hover, &[fg], target, 4.5),
+        ensure_contrast(active, &[fg], target, 4.5),
+        fg,
+    )
+}
+
+/// Readable text or icon color derived from the active accent color, meeting
+/// WCAG AA 4.5:1 contrast against panels, cards and selection surfaces.
+pub fn accent_text(ui: &Ui) -> Color32 {
+    let color = accent(ui.ctx());
+    let base = text_color(ui, color);
+    if ui.visuals().dark_mode {
+        ensure_contrast(
+            base,
+            &[
+                ui.visuals().panel_fill,
+                card_fill(ui),
+                ui.visuals().selection.bg_fill,
+            ],
+            Color32::WHITE,
+            4.5,
+        )
+    } else {
+        ensure_contrast(
+            base,
+            &[
+                ui.visuals().panel_fill,
+                card_fill(ui),
+                Color32::WHITE,
+                ui.visuals().selection.bg_fill,
+            ],
+            Color32::BLACK,
+            4.5,
+        )
+    }
+}
+
+/// The chart palette is bright for dark backgrounds. Use a darker tone for
+/// small coloured text on light surfaces, while retaining the resource hue.
+pub fn text_color(ui: &Ui, color: Color32) -> Color32 {
+    if ui.visuals().dark_mode {
+        if is_frappe(ui.ctx()) {
+            // Frappé's hues are already pastel: keep the palette's own colour
+            // and lift it toward white only where it would miss 4.5:1 on the
+            // cards, striped rows or its own tinted pill.
+            let pill = card_fill(ui).blend(color.gamma_multiply(0.16));
+            return ensure_contrast(
+                color,
+                &[frappe::BASE, frappe::SURFACE0, pill],
+                Color32::WHITE,
+                4.5,
+            );
+        }
+        Color32::from_rgb(
+            color.r().saturating_add(16),
+            color.g().saturating_add(16),
+            color.b().saturating_add(16),
+        )
+    } else {
+        Color32::from_rgb(
+            (u16::from(color.r()) * 3 / 5) as u8,
+            (u16::from(color.g()) * 3 / 5) as u8,
+            (u16::from(color.b()) * 3 / 5) as u8,
+        )
+    }
+}
+
+/// Green, orange from 60%, red from 90%.
+pub fn load_color(percent: f32) -> Color32 {
+    if percent >= 90.0 {
+        bad()
+    } else if percent >= 60.0 {
+        warn()
+    } else {
+        good()
+    }
+}
+
+/// The Windows font (file and face index) for Han and Hangul text in the
+/// current language. Chinese, Japanese and Korean draw shared characters
+/// differently, so the on-demand system fallback (which follows the Windows
+/// locale) is not enough. The "UI" faces share Segoe UI's vertical metrics,
+/// so mixed Latin and East Asian text stays on one baseline. Only this one
+/// font is loaded; other scripts use the system fallback.
+fn east_asian_font() -> Option<(&'static str, u32)> {
+    use crate::i18n::Language;
+    match Language::current() {
+        Language::ChineseSimplified => Some(("msyh.ttc", 1)), // Microsoft YaHei UI
+        Language::ChineseTraditional => Some(("msjh.ttc", 1)), // Microsoft JhengHei UI
+        Language::Japanese => Some(("YuGothM.ttc", 1)),       // Yu Gothic UI
+        Language::Korean => Some(("malgun.ttf", 0)),          // Malgun Gothic
+        _ => None,
+    }
+}
+
+/// Use the installed Windows UI font, with Symbol as a fallback for arrows,
+/// status marks and controls. Fall back to egui's bundled fonts if unavailable.
+/// Fonts stay on the machine; none are copied into the distribution.
+/// Call again after the language changes.
+pub fn install_fonts(ctx: &egui::Context) {
+    let Some(windows) = std::env::var_os("WINDIR") else {
+        return;
+    };
+    let dir = std::path::Path::new(&windows).join("Fonts");
+    let mut fonts = egui::FontDefinitions::default();
+    let east_asian =
+        east_asian_font().map(|(file, index)| ("Windows East Asian", file, index, false));
+    for (name, file, index, primary) in [
+        Some(("Windows UI", "segoeui.ttf", 0, true)),
+        east_asian,
+        Some(("Windows symbols", "seguisym.ttf", 0, false)),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if let Ok(bytes) = std::fs::read(dir.join(file)) {
+            let mut data = egui::FontData::from_owned(bytes);
+            data.index = index;
+            fonts
+                .font_data
+                .insert(name.into(), std::sync::Arc::new(data));
+            for (family, names) in &mut fonts.families {
+                if primary && *family == egui::FontFamily::Proportional {
+                    names.insert(0, name.into());
+                } else if !primary {
+                    names.push(name.into());
+                }
+            }
+        }
+    }
+    // Windows' own icon font (Segoe Fluent Icons, or Segoe MDL2 Assets on
+    // Windows 10) in a family of its own: its glyphs sit in the private-use
+    // area and must never stand in for text.
+    for file in ["SegoeIcons.ttf", "segmdl2.ttf"] {
+        if let Ok(bytes) = std::fs::read(dir.join(file)) {
+            fonts.font_data.insert(
+                ICON_FONT.into(),
+                std::sync::Arc::new(egui::FontData::from_owned(bytes)),
+            );
+            fonts.families.insert(
+                egui::FontFamily::Name(ICON_FONT.into()),
+                vec![ICON_FONT.into()],
+            );
+            break;
+        }
+    }
+    ctx.set_fonts(fonts);
+}
+
+const ICON_FONT: &str = "Windows icons";
+
+/// Glyphs of the Windows icon font used by option rows.
+pub mod icon {
+    pub const GLOBE: char = '\u{E774}';
+    pub const COLOR: char = '\u{E790}';
+    pub const WARNING: char = '\u{E7BA}';
+    pub const SYNC: char = '\u{E895}';
+    pub const ADMIN: char = '\u{E7EF}';
+    pub const PLAY: char = '\u{E768}';
+    pub const HISTORY: char = '\u{E81C}';
+    pub const CHART: char = '\u{E9D2}';
+    pub const MONITOR: char = '\u{E7F4}';
+    pub const SETTINGS: char = '\u{E713}';
+    pub const LIST: char = '\u{EA37}';
+    pub const VIEW: char = '\u{E890}';
+    pub const FILTER: char = '\u{E71C}';
+    pub const ZOOM: char = '\u{E71E}';
+    pub const MINIMIZE: char = '\u{E921}';
+    pub const PEOPLE: char = '\u{E716}';
+    pub const PREVIOUS: char = '\u{E892}';
+    pub const NEXT: char = '\u{E893}';
+    pub const ZOOM_IN: char = '\u{E8A3}';
+    pub const ZOOM_OUT: char = '\u{E71F}';
+    pub const RESET: char = '\u{E72C}';
+    pub const KEY: char = '\u{E8D7}';
+    pub const BELL: char = '\u{EA8F}';
+    pub const POWER: char = '\u{E7E8}';
+    pub const LINK: char = '\u{E71B}';
+    pub const SPEED: char = '\u{EC4A}';
+    pub const MEMORY: char = '\u{EEA0}';
+    pub const GAME: char = '\u{E7FC}';
+    pub const KEYBOARD: char = '\u{E765}';
+    pub const EDIT: char = '\u{E70F}';
+    pub const DELETE: char = '\u{E74D}';
+    /// Open in new window: a program started from the status bar.
+    pub const RUN: char = '\u{E8A7}';
+}
+
+/// A small button showing `glyph` from the Windows icon font, named and
+/// explained by `label` (its text where that font is missing).
+pub fn icon_button(ui: &mut Ui, enabled: bool, glyph: char, label: &str) -> egui::Response {
+    let family = egui::FontFamily::Name(ICON_FONT.into());
+    let text = if ui.fonts(|f| f.families().contains(&family)) {
+        RichText::new(glyph.to_string()).font(egui::FontId::new(14.0, family))
+    } else {
+        RichText::new(label)
+    };
+    let response = ui.add_enabled(
+        enabled,
+        egui::Button::new(text).min_size(egui::vec2(30.0, ui.spacing().interact_size.y)),
+    );
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::accesskit::Role::Button, enabled, label));
+    response.on_hover_text(label).on_disabled_hover_text(label)
+}
+
+/// Draws `glyph` from the Windows icon font, or leaves the same space empty
+/// where that font is missing.
+pub fn icon_glyph(ui: &mut Ui, glyph: char, size: f32) {
+    let family = egui::FontFamily::Name(ICON_FONT.into());
+    let available = ui.fonts(|f| f.families().contains(&family));
+    if available {
+        ui.add_sized(
+            [size + 8.0, size + 4.0],
+            egui::Label::new(
+                RichText::new(glyph.to_string())
+                    .font(egui::FontId::new(size, family))
+                    .color(ui.visuals().text_color()),
+            )
+            .selectable(false),
+        );
+    } else {
+        ui.add_space(size + 8.0);
+    }
+}
+
+/// Quiet layered surfaces with rounded controls, for both themes: content
+/// sits on soft cards instead of being fenced in by lines.
+pub fn apply(ctx: &egui::Context) {
+    let active_accent = AccentChoice::load(ctx).resolve();
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(ACCENT_COLOR_KEY), active_accent));
+    for theme in [Theme::Light, Theme::Dark] {
+        ctx.style_mut_of(theme, |style| {
+            let dark = theme == Theme::Dark;
+            style
+                .text_styles
+                .insert(egui::TextStyle::Heading, egui::FontId::proportional(23.0));
+            style
+                .text_styles
+                .insert(egui::TextStyle::Body, egui::FontId::proportional(14.0));
+            style
+                .text_styles
+                .insert(egui::TextStyle::Button, egui::FontId::proportional(13.0));
+            style
+                .text_styles
+                .insert(egui::TextStyle::Small, egui::FontId::proportional(12.0));
+            style.spacing.item_spacing = CONTENT_SPACING;
+            style.spacing.button_padding = CONTROL_PADDING;
+            style.spacing.window_margin = CONTENT_PADDING;
+            style.spacing.menu_margin = Margin::same(6);
+            style.spacing.icon_spacing = 6.0;
+            style.visuals.window_shadow = flyout_shadow(dark);
+            style.visuals.popup_shadow = flyout_shadow(dark);
+            style.spacing.scroll.bar_inner_margin = 0.0;
+            style.spacing.scroll.bar_outer_margin = 0.0;
+            style.spacing.interact_size.y = 28.0;
+            let v = &mut style.visuals;
+            for w in [
+                &mut v.widgets.noninteractive,
+                &mut v.widgets.inactive,
+                &mut v.widgets.hovered,
+                &mut v.widgets.active,
+                &mut v.widgets.open,
+            ] {
+                w.corner_radius = CONTROL_RADIUS;
+            }
+            v.window_corner_radius = SURFACE_RADIUS;
+            v.menu_corner_radius = SURFACE_RADIUS;
+            v.selection.bg_fill = selection_bg(active_accent, dark, false);
+            // Text on selected items and inside progress bars.
+            v.selection.stroke = Stroke::new(
+                1.0,
+                if dark {
+                    Color32::WHITE
+                } else {
+                    Color32::from_rgb(35, 38, 45)
+                },
+            );
+            v.hyperlink_color = hyperlink_color(active_accent, dark, false);
+            if dark {
+                v.panel_fill = DARK_CANVAS;
+                v.window_fill = DARK_CARD;
+                v.extreme_bg_color = Color32::from_rgb(16, 19, 25);
+                v.faint_bg_color = Color32::from_rgb(38, 44, 55);
+                v.widgets.noninteractive.fg_stroke.color = Color32::from_rgb(221, 227, 236);
+                v.widgets.noninteractive.bg_stroke.color = Color32::from_rgb(58, 58, 58);
+                v.weak_text_color = Some(Color32::from_rgb(161, 173, 192));
+            } else {
+                v.panel_fill = LIGHT_CANVAS;
+                v.window_fill = Color32::WHITE;
+                v.extreme_bg_color = Color32::WHITE;
+                v.faint_bg_color = Color32::from_rgb(245, 245, 245);
+                v.widgets.noninteractive.fg_stroke.color = Color32::from_rgb(30, 40, 56);
+                v.widgets.noninteractive.bg_stroke.color = Color32::from_rgb(229, 229, 229);
+                v.weak_text_color = Some(Color32::from_rgb(84, 97, 116));
+            }
+            // Explicit widget colours prevent egui's default grey blocks from
+            // breaking the surface hierarchy. Hover/focus remain distinct.
+            let ink = if dark {
+                Color32::from_rgb(232, 232, 232)
+            } else {
+                Color32::from_rgb(28, 28, 28)
+            };
+            let border = control_border(dark);
+            let resting = if dark {
+                Color32::from_rgb(45, 52, 65)
+            } else {
+                Color32::from_rgb(253, 253, 253)
+            };
+            let hover = if dark {
+                Color32::from_rgb(56, 65, 81)
+            } else {
+                Color32::from_rgb(246, 246, 246)
+            };
+            let active = if dark {
+                Color32::from_rgb(38, 44, 55)
+            } else {
+                Color32::from_rgb(240, 240, 240)
+            };
+            for (widget, fill) in [
+                (&mut v.widgets.inactive, resting),
+                (&mut v.widgets.hovered, hover),
+                (&mut v.widgets.active, active),
+                (&mut v.widgets.open, hover),
+            ] {
+                widget.bg_fill = fill;
+                widget.weak_bg_fill = fill;
+                widget.bg_stroke = Stroke::new(1.0, border);
+                widget.fg_stroke = Stroke::new(1.0, ink);
+                widget.expansion = 0.0;
+            }
+            // Rails and checkbox wells use the stronger fill; buttons use
+            // weak_bg_fill, so they stay quiet without making sliders vanish.
+            v.widgets.inactive.bg_fill = if dark {
+                Color32::from_rgb(72, 72, 72)
+            } else {
+                Color32::from_rgb(224, 224, 224)
+            };
+            v.widgets.active.bg_stroke = Stroke::new(1.0, active_accent);
+            v.widgets.noninteractive.bg_fill = v.window_fill;
+            v.widgets.noninteractive.weak_bg_fill = v.window_fill;
+            v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, border);
+            v.text_edit_bg_color = Some(if dark {
+                Color32::from_rgb(24, 29, 38)
+            } else {
+                Color32::WHITE
+            });
+        });
+    }
+    if is_oled(ctx) {
+        apply_oled(ctx, active_accent);
+    } else if is_frappe(ctx) {
+        apply_frappe(ctx, active_accent);
+    }
+    geometry(ctx);
+}
+
+/// Catppuccin Frappé: the sidebar and page sit on Mantle, cards and menus on
+/// Base, controls a step above on the Surface shades. The accent the user chose
+/// still marks selection, focus and links.
+fn apply_frappe(ctx: &egui::Context, active_accent: Color32) {
+    use frappe::*;
+    ctx.style_mut_of(Theme::Dark, |style| {
+        let v = &mut style.visuals;
+        v.dark_mode = true;
+        v.panel_fill = MANTLE;
+        v.window_fill = BASE;
+        v.extreme_bg_color = CRUST;
+        v.faint_bg_color = SURFACE0;
+        v.widgets.noninteractive.fg_stroke.color = TEXT;
+        v.widgets.noninteractive.bg_stroke.color = SURFACE1;
+        // Subtext 1: Subtext 0 falls under 4.5:1 on striped rows (Surface 0).
+        v.weak_text_color = Some(SUBTEXT1);
+        v.selection.bg_fill = blend_color(BASE, active_accent, 0.22);
+        v.selection.stroke = Stroke::new(1.0, Color32::WHITE);
+        v.hyperlink_color = ensure_contrast(active_accent, &[MANTLE, BASE], Color32::WHITE, 4.5);
+        for (widget, fill) in [
+            (&mut v.widgets.inactive, SURFACE0),
+            (&mut v.widgets.hovered, SURFACE1),
+            (&mut v.widgets.active, blend_color(SURFACE0, BASE, 0.5)),
+            (&mut v.widgets.open, SURFACE1),
+        ] {
+            widget.bg_fill = fill;
+            widget.weak_bg_fill = fill;
+            widget.bg_stroke = Stroke::new(1.0, SURFACE1);
+            widget.fg_stroke = Stroke::new(1.0, TEXT);
+        }
+        v.widgets.inactive.bg_fill = SURFACE2;
+        v.widgets.hovered.bg_stroke = Stroke::new(1.0, OVERLAY0);
+        v.widgets.active.bg_stroke = Stroke::new(1.0, active_accent);
+        v.widgets.noninteractive.bg_fill = BASE;
+        v.widgets.noninteractive.weak_bg_fill = BASE;
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, SURFACE1);
+        v.text_edit_bg_color = Some(CRUST);
+    });
+}
+
+/// True black on every large surface; controls stay a step above it so
+/// borders and focus rings remain visible. Resource hues and the active accent
+/// already read well against black.
+fn apply_oled(ctx: &egui::Context, active_accent: Color32) {
+    const BLACK: Color32 = Color32::BLACK;
+    const CONTROL: Color32 = Color32::from_rgb(16, 16, 16);
+    const BORDER: Color32 = Color32::from_rgb(38, 38, 38);
+    const INK: Color32 = Color32::from_rgb(238, 238, 238);
+
+    ctx.style_mut_of(Theme::Dark, |style| {
+        let v = &mut style.visuals;
+        v.dark_mode = true;
+        v.panel_fill = BLACK;
+        v.window_fill = BLACK;
+        v.extreme_bg_color = Color32::from_rgb(24, 24, 24);
+        v.faint_bg_color = Color32::from_rgb(10, 10, 10);
+        v.window_shadow = epaint::Shadow {
+            offset: [0, 0],
+            blur: 0,
+            spread: 0,
+            color: Color32::TRANSPARENT,
+        };
+        v.popup_shadow = v.window_shadow;
+        v.widgets.noninteractive.fg_stroke.color = INK;
+        v.widgets.noninteractive.bg_stroke.color = BORDER;
+        v.weak_text_color = Some(Color32::from_rgb(158, 158, 158));
+        v.selection.bg_fill = selection_bg(active_accent, true, true);
+        v.selection.stroke = Stroke::new(1.0, active_accent);
+        v.hyperlink_color = hyperlink_color(active_accent, true, true);
+        for widget in [
+            &mut v.widgets.inactive,
+            &mut v.widgets.hovered,
+            &mut v.widgets.active,
+            &mut v.widgets.open,
+        ] {
+            widget.bg_fill = CONTROL;
+            widget.weak_bg_fill = CONTROL;
+            widget.bg_stroke = Stroke::new(1.0, BORDER);
+            widget.fg_stroke = Stroke::new(1.0, INK);
+        }
+        v.widgets.inactive.bg_fill = Color32::from_rgb(28, 28, 28);
+        v.widgets.active.bg_stroke = Stroke::new(1.0, active_accent);
+        v.widgets.noninteractive.bg_fill = BLACK;
+        v.widgets.noninteractive.weak_bg_fill = BLACK;
+        v.text_edit_bg_color = Some(Color32::from_rgb(8, 8, 8));
+    });
+}
+
+/// The hairline around controls and selected choices.
+fn control_border(dark: bool) -> Color32 {
+    if dark {
+        Color32::from_rgb(52, 60, 74)
+    } else {
+        Color32::from_rgb(221, 227, 236)
+    }
+}
+
+/// A soft drop shadow lifts menus and dialogs off the page without a frame.
+fn flyout_shadow(dark: bool) -> epaint::Shadow {
+    epaint::Shadow {
+        offset: [0, 4],
+        blur: 16,
+        spread: 0,
+        color: Color32::from_black_alpha(if dark { 90 } else { 28 }),
+    }
+}
+
+/// Background of text fields on light surfaces.
+const FIELD_LIGHT: Color32 = Color32::from_rgb(241, 243, 247);
+
+/// Size of card titles and section labels.
+const TITLE_SIZE: f32 = 16.0;
+/// Rounding of buttons, fields and other controls.
+pub const CONTROL_RADIUS: CornerRadius = CornerRadius::same(6);
+/// Rounding of cards, panels, menus and dialogs.
+pub const SURFACE_RADIUS: CornerRadius = CornerRadius::same(10);
+
+/// Outer surfaces join at their borders; contents have their own breathing room.
+pub const CONTENT_PADDING: Margin = Margin::symmetric(12, 10);
+/// Page gutters and section gaps are separate from control/cell padding.
+pub const PAGE_PADDING: Margin = Margin::symmetric(16, 12);
+pub const SECTION_SPACING: Vec2 = egui::vec2(10.0, 10.0);
+pub const CONTROL_PADDING: Vec2 = egui::vec2(8.0, 4.0);
+pub const CONTENT_SPACING: Vec2 = egui::vec2(8.0, 6.0);
+
+/// Compact windows preserve room for controls and selected details.
+pub fn page_padding(ui: &Ui) -> Margin {
+    if ui.ctx().content_rect().height() < 640.0 {
+        Margin::symmetric(12, 8)
+    } else {
+        PAGE_PADDING
+    }
+}
+
+pub fn surface(ui: &Ui) -> egui::Frame {
+    egui::Frame::new()
+        .fill(ui.visuals().panel_fill)
+        .inner_margin(0.0)
+        .outer_margin(0.0)
+        .corner_radius(0.0)
+}
+
+/// Transparent surface for the left navigation sidebar when Windows 11 Mica
+/// renders the subtle wallpaper-tinted backdrop behind the window.
+pub fn mica_surface() -> egui::Frame {
+    egui::Frame::new()
+        .fill(Color32::TRANSPARENT)
+        .inner_margin(0.0)
+        .outer_margin(0.0)
+        .corner_radius(0.0)
+}
+
+pub fn solid_scroll() -> egui::style::ScrollStyle {
+    egui::style::ScrollStyle {
+        bar_inner_margin: 0.0,
+        bar_outer_margin: 0.0,
+        ..egui::style::ScrollStyle::solid()
+    }
+}
+
+pub fn divider(ui: &mut Ui) -> egui::Response {
+    ui.add(egui::Separator::default().spacing(1.0))
+}
+
+/// Shared table boundaries. No inset is added to the cell or its contents.
+pub fn cell_lines(ui: &Ui) {
+    let lines = TableLines::load(ui);
+    if !lines.rows && !lines.columns {
+        return;
+    }
+    // Place strokes inside the cell clip rect so shared edges stay visible.
+    let rect = ui.max_rect().shrink(0.5);
+    let stroke = Stroke::new(
+        1.0,
+        ui.visuals()
+            .widgets
+            .noninteractive
+            .bg_stroke
+            .color
+            .gamma_multiply(0.45),
+    );
+    if lines.columns {
+        ui.painter()
+            .line_segment([rect.right_top(), rect.right_bottom()], stroke);
+    }
+    if lines.rows {
+        ui.painter()
+            .line_segment([rect.left_bottom(), rect.right_bottom()], stroke);
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TableLines {
+    pub rows: bool,
+    pub columns: bool,
+}
+
+/// Lists read cleanly without a grid: rows are told apart by hover and
+/// selection. Separators stay available as a preference, and a choice saved
+/// earlier is kept.
+impl Default for TableLines {
+    fn default() -> Self {
+        Self {
+            rows: false,
+            columns: false,
+        }
+    }
+}
+
+impl TableLines {
+    pub fn load(ui: &Ui) -> Self {
+        Self::load_context(ui.ctx())
+    }
+
+    pub fn load_context(ctx: &egui::Context) -> Self {
+        crate::kept::load(ctx, egui::Id::unique("workspace-table-lines")).unwrap_or_default()
+    }
+
+    pub fn store(self, ui: &Ui) {
+        self.store_context(ui.ctx());
+    }
+
+    pub fn store_context(self, ctx: &egui::Context) {
+        crate::kept::store(ctx, egui::Id::unique("workspace-table-lines"), self);
+    }
+
+    /// The two separator choices as option rows, for a settings page.
+    pub fn options(ui: &mut Ui) {
+        let mut lines = Self::load(ui);
+        let rows = option_switch(
+            ui,
+            icon::LIST,
+            crate::i18n::tr("Row separators"),
+            "",
+            &mut lines.rows,
+        )
+        .changed();
+        let columns = option_switch(
+            ui,
+            icon::LIST,
+            crate::i18n::tr("Column separators"),
+            "",
+            &mut lines.columns,
+        )
+        .changed();
+        if rows || columns {
+            lines.store(ui);
+        }
+    }
+
+    pub fn controls(ui: &mut Ui) {
+        let mut lines = Self::load(ui);
+        let rows = ui
+            .checkbox(&mut lines.rows, crate::i18n::tr("Row separators"))
+            .changed();
+        let columns = ui
+            .checkbox(&mut lines.columns, crate::i18n::tr("Column separators"))
+            .changed();
+        if rows || columns {
+            lines.store(ui);
+        }
+    }
+}
+
+/// Table cells touch at their boundaries, independently of form/control spacing.
+pub fn table(ui: &mut Ui) -> egui_extras::TableBuilder<'_> {
+    ui.spacing_mut().item_spacing = Vec2::ZERO;
+    if !TableLines::load(ui).columns {
+        // Retain resize hit targets and the hover/drag indicator.
+        ui.visuals_mut().widgets.noninteractive.bg_stroke.width = 0.0;
+    }
+    egui_extras::TableBuilder::new(ui)
+}
+
+pub fn table_cell(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    cell_lines(ui);
+    let header_background = ui.painter().add(egui::Shape::Noop);
+    let key = egui::Id::unique("table-cell-context");
+    let previous = ui.data_mut(|d| d.get_temp::<(egui::Rect, egui::layers::ShapeIdx)>(key));
+    ui.data_mut(|d| d.insert_temp(key, (ui.max_rect(), header_background)));
+    let size = ui.available_size();
+    egui::Frame::new()
+        .inner_margin(Margin::symmetric(8, 0))
+        .show(ui, |ui| {
+            if !ui.is_sizing_pass() {
+                ui.set_width((size.x - 16.0).max(0.0));
+            }
+            ui.set_min_height(size.y);
+            ui.spacing_mut().item_spacing = CONTENT_SPACING;
+            // Centred in the row, as `right` centres numbers: in a top-down
+            // layout plain labels sat a few points above the numbers of the
+            // same row, and an indent added with `add_space` (the Disks
+            // folder tree) went down instead of across.
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), add);
+        });
+    ui.data_mut(|d| {
+        d.remove::<(egui::Rect, egui::layers::ShapeIdx)>(key);
+        if let Some(previous) = previous {
+            d.insert_temp(key, previous);
+        }
+    });
+}
+
+/// A named row action with the table's density and full-cell hit area.
+/// The frame of a dialog: egui's popup frame, whose margin is the 6-point
+/// one of menus, with room around the title, text and buttons.
+pub fn dialog_frame(ctx: &egui::Context) -> egui::Frame {
+    egui::Frame::popup(&ctx.global_style()).inner_margin(Margin::same(16))
+}
+
+pub fn table_name(ui: &mut Ui, name: &str, selected: bool) -> egui::Response {
+    // A clickable label rather than a button: a button is at least
+    // `interact_size` tall and centres its text, which put the name about 5
+    // points below the plain labels in the same row.
+    let response = ui.add(
+        egui::Label::new(name)
+            .truncate()
+            .show_tooltip_when_elided(false)
+            .sense(egui::Sense::click()),
+    );
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, name)
+    });
+    response.on_hover_text(name)
+}
+
+/// Forms use their grid alignment; do not draw a box around every field row.
+pub fn end_row(ui: &mut Ui) {
+    ui.end_row();
+}
+
+/// Adds content whose widgets keep their ids when something above appears or
+/// goes. egui counts widgets otherwise: every id after a new warning changes,
+/// a press on a button is lost, and the window is laid out twice more. `key`
+/// is used once per window.
+pub fn anchored<R>(
+    ui: &mut Ui,
+    key: impl std::hash::Hash + std::fmt::Debug,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    let id = egui::Id::unique(("anchored", key));
+    ui.scope_builder(egui::UiBuilder::new().scope_id(id), add)
+        .inner
+}
+
+pub fn workspace<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    egui::Frame::new()
+        .inner_margin(page_padding(ui))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing = SECTION_SPACING;
+            add(ui)
+        })
+        .inner
+}
+
+pub fn choice<T: PartialEq>(
+    ui: &mut Ui,
+    current: &mut T,
+    value: T,
+    label: impl Into<egui::WidgetText>,
+) -> egui::Response {
+    let selected = *current == value;
+    let dark = ui.visuals().dark_mode;
+    let mut response = ui.add(
+        egui::Button::new(label)
+            .selected(selected)
+            .fill(if selected {
+                chip_fill(ui)
+            } else {
+                Color32::TRANSPARENT
+            })
+            .stroke(if selected {
+                Stroke::new(1.0, control_border(dark))
+            } else {
+                Stroke::NONE
+            }),
+    );
+    // A short accent mark under the selected choice; focus shows the same
+    // mark, so keyboard users see where they are.
+    if selected || response.has_focus() {
+        let rect = response.rect;
+        let mark = egui::Rect::from_center_size(
+            egui::pos2(rect.center().x, rect.bottom() - 2.0),
+            egui::vec2((rect.width() * 0.35).clamp(10.0, 24.0), 3.0),
+        );
+        ui.painter()
+            .rect_filled(mark, CornerRadius::same(2), accent(ui.ctx()));
+    }
+    if response.clicked() && !selected {
+        *current = value;
+        response.mark_changed();
+    }
+    response
+}
+
+/// The raised chip of a selected segmented choice.
+pub fn chip_fill(ui: &Ui) -> Color32 {
+    if is_oled(ui.ctx()) {
+        Color32::from_rgb(30, 30, 30)
+    } else if is_frappe(ui.ctx()) {
+        frappe::SURFACE1
+    } else if ui.visuals().dark_mode {
+        Color32::from_rgb(52, 60, 74)
+    } else {
+        Color32::WHITE
+    }
+}
+
+/// Primary actions share a deliberate brand treatment; utility controls stay neutral.
+pub fn primary_action(ui: &mut Ui, enabled: bool, label: &str) -> egui::Response {
+    ui.scope(|ui| {
+        // Disabled, it is an ordinary disabled button: egui fades a disabled
+        // widget, and faded brand orange left white text on pale salmon,
+        // barely readable in the light theme.
+        if !enabled {
+            return ui.add_enabled(
+                false,
+                egui::Button::new(RichText::new(label).strong()).min_size(egui::vec2(104.0, 28.0)),
+            );
+        }
+        let (resting, hover, active, fg) = primary_action_fills(accent(ui.ctx()));
+        let visuals = ui.visuals_mut();
+        for (widget, fill) in [
+            (&mut visuals.widgets.inactive, resting),
+            (&mut visuals.widgets.hovered, hover),
+            (&mut visuals.widgets.active, active),
+        ] {
+            widget.weak_bg_fill = fill;
+            widget.bg_fill = fill;
+            widget.bg_stroke = Stroke::new(1.0, fill);
+            widget.fg_stroke = Stroke::new(1.0, fg);
+        }
+        ui.add_enabled(
+            enabled,
+            egui::Button::new(RichText::new(label).strong()).min_size(egui::vec2(104.0, 28.0)),
+        )
+    })
+    .inner
+}
+
+/// Apply the shared geometry even in embedded/headless application hosts.
+pub fn geometry(ctx: &egui::Context) {
+    ctx.all_styles_mut(|style| {
+        style.spacing.item_spacing = CONTENT_SPACING;
+        style.spacing.button_padding = CONTROL_PADDING;
+        style.spacing.window_margin = CONTENT_PADDING;
+        style.spacing.menu_margin = Margin::same(6);
+        style.spacing.icon_spacing = 6.0;
+        style.spacing.scroll.bar_inner_margin = 0.0;
+        style.spacing.scroll.bar_outer_margin = 0.0;
+        let dark = style.visuals.dark_mode;
+        style.visuals.window_shadow = flyout_shadow(dark);
+        style.visuals.popup_shadow = flyout_shadow(dark);
+        for widget in [
+            &mut style.visuals.widgets.noninteractive,
+            &mut style.visuals.widgets.inactive,
+            &mut style.visuals.widgets.hovered,
+            &mut style.visuals.widgets.active,
+            &mut style.visuals.widgets.open,
+        ] {
+            widget.corner_radius = CONTROL_RADIUS;
+        }
+        style.visuals.window_corner_radius = SURFACE_RADIUS;
+        style.visuals.menu_corner_radius = SURFACE_RADIUS;
+    });
+}
+
+/// A panel with a title, for one section of a tab.
+pub fn card<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    card_with(ui, title, &[], add)
+}
+
+/// A [`card`] whose title goes on with `parts` in their colours: current
+/// values, or the legend of the graph inside. An empty `title` is left out.
+pub fn card_with<R>(
+    ui: &mut Ui,
+    title: &str,
+    parts: &[(&str, Color32)],
+    add: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    panel(ui, |ui| {
+        let mut job = egui::text::LayoutJob::default();
+        let format = |color| egui::TextFormat {
+            font_id: egui::FontId::proportional(TITLE_SIZE),
+            color,
+            ..Default::default()
+        };
+        if !title.is_empty() {
+            job.append(title, 0.0, format(ui.visuals().strong_text_color()));
+        }
+        for (text, color) in parts {
+            if !job.text.is_empty() {
+                job.append("   ·   ", 0.0, format(ui.visuals().weak_text_color()));
+            }
+            let mut legend = format(text_color(ui, *color));
+            legend.font_id.size = 14.0;
+            job.append(text, 0.0, legend);
+        }
+        job.wrap.max_width = ui.available_width();
+        if !job.text.is_empty() {
+            ui.label(job);
+            ui.add_space(2.0);
+        }
+        add(ui)
+    })
+}
+
+/// A heading for a group of cards or a form within a page.
+pub fn section(ui: &mut Ui, title: &str) {
+    ui.label(RichText::new(title).size(TITLE_SIZE + 1.0).strong());
+}
+
+/// Text in a status colour, darkened on light surfaces (see [`text_color`]).
+pub fn colored(ui: &mut Ui, color: Color32, text: impl Into<String>) -> egui::Response {
+    ui.label(RichText::new(text.into()).color(text_color(ui, color)))
+}
+
+/// A compact tinted status pill (e.g. `Running`, `High`, `Bloatware`, `DHCP`).
+pub fn pill(ui: &mut Ui, color: Color32, text: &str) -> egui::Response {
+    let fg = text_color(ui, color);
+    egui::Frame::new()
+        .fill(color.gamma_multiply(0.16))
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(Margin::symmetric(7, 2))
+        .show(ui, |ui| {
+            ui.label(RichText::new(text).size(11.5).strong().color(fg))
+        })
+        .inner
+}
+
+/// A spinner and what is being loaded, centred below the controls.
+pub fn loading(ui: &mut Ui, text: &str) {
+    ui.add_space(0.0);
+    ui.vertical_centered(|ui| {
+        ui.spinner();
+        ui.weak(text);
+    });
+}
+
+/// [`loading`] without the spinner, for data that may take long to come:
+/// a spinner repaints the window all the while.
+pub fn loading_still(ui: &mut Ui, text: &str) {
+    ui.add_space(0.0);
+    ui.vertical_centered(|ui| {
+        ui.weak(text);
+    });
+}
+
+/// Nothing to show: a title and a hint how to get something.
+pub fn empty_state(ui: &mut Ui, title: &str, hint: &str) {
+    ui.add_space(0.0);
+    ui.label(RichText::new(title).size(TITLE_SIZE + 2.0).strong());
+    ui.weak(hint);
+}
+
+/// A tinted full-width strip, for verdicts and warnings.
+pub fn strip<R>(ui: &mut Ui, color: Color32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    egui::Frame::new()
+        .fill(color.gamma_multiply(0.14))
+        .stroke(Stroke::new(1.0, color.gamma_multiply(0.35)))
+        .corner_radius(SURFACE_RADIUS)
+        .inner_margin(if ui.ctx().content_rect().height() < 640.0 {
+            Margin::symmetric(10, 8)
+        } else {
+            CONTENT_PADDING
+        })
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui)
+        })
+        .inner
+}
+
+/// A [`panel`] for a table whose columns are `min_width` wide together: it
+/// scrolls sideways, with a visible bar, when the window is narrower.
+pub fn table_panel<R>(ui: &mut Ui, id: &str, min_width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    panel(ui, |ui| {
+        let scroll = ui.spacing().scroll;
+        ui.spacing_mut().scroll = solid_scroll();
+        let key = format!("table_panel_{id}");
+        let mut area = egui::ScrollArea::horizontal()
+            .id_salt(("table_panel", id))
+            .auto_shrink([false, true]);
+        if let Some(x) = take_sideways_scroll(ui, &key) {
+            area = area.horizontal_scroll_offset(x);
+        }
+        // A floating chevron can obscure a value or steal a row click.
+        // Reserve space outside the viewport only for tables known to overflow.
+        let width = ui.available_width();
+        let rail = width >= 200.0 && min_width > width + 1.0;
+        let out = ui
+            .scope(|ui| {
+                if rail {
+                    ui.set_width(width - 32.0);
+                }
+                area.show(ui, |ui| {
+                    ui.spacing_mut().scroll = scroll;
+                    ui.set_min_width(min_width);
+                    add(ui)
+                })
+            })
+            .inner;
+        if rail {
+            let view = content_view(&out);
+            side_fades(ui, &out, view, card_fill(ui));
+            column_buttons(ui, &key, &out, view);
+        } else {
+            more_right(ui, &key, &out, card_fill(ui), &[]);
+        }
+        out.inner
+    })
+}
+
+/// Keep both directions in fixed positions. Very short viewports only
+/// have space for one button, which returns left at the last column.
+fn column_buttons<R>(ui: &Ui, key: &str, out: &egui::scroll_area::ScrollAreaOutput<R>, view: Rect) {
+    let offset = out.state.clamped_offset().x;
+    let max = (out.content_size.x - view.width()).max(0.0);
+    let visible = view.intersect(ui.clip_rect());
+    if visible.height() < 24.0 {
+        return;
+    }
+    let x = view.right() + 18.0;
+    let both = visible.height() >= 52.0;
+    for (forward, label, y) in [
+        (true, crate::i18n::tr("More columns"), -14.0),
+        (false, crate::i18n::tr("Back"), 14.0),
+    ] {
+        let enabled = if forward {
+            offset < max - 1.0
+        } else {
+            offset > 1.0
+        };
+        if !both && (!enabled || (!forward && offset < max - 1.0)) {
+            continue;
+        }
+        let center = egui::pos2(x, visible.center().y + if both { y } else { 0.0 });
+        let rect = Rect::from_center_size(center, Vec2::splat(24.0));
+        let response = ui.interact(
+            rect,
+            sideways_key(key).with(forward),
+            if enabled {
+                egui::Sense::click()
+            } else {
+                egui::Sense::hover()
+            },
+        );
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
+        let color = if enabled {
+            accent_text(ui)
+        } else {
+            ui.visuals().weak_text_color().gamma_multiply(0.45)
+        };
+        let dir = if forward { 1.0 } else { -1.0 };
+        let painter = ui.painter();
+        painter.rect_filled(
+            rect,
+            CONTROL_RADIUS,
+            color.gamma_multiply(if response.hovered() || response.has_focus() {
+                0.25
+            } else {
+                0.10
+            }),
+        );
+        painter.add(Shape::line(
+            vec![
+                center + egui::vec2(-2.0 * dir, -4.0),
+                center + egui::vec2(2.0 * dir, 0.0),
+                center + egui::vec2(-2.0 * dir, 4.0),
+            ],
+            Stroke::new(1.7, color),
+        ));
+        if enabled
+            && response
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(label)
+                .clicked()
+        {
+            let target = (offset + dir * view.width() * 0.85).clamp(0.0, max);
+            ui.data_mut(|d| d.insert_temp(sideways_key(key), target));
+            ui.ctx().request_repaint();
+        }
+    }
+}
+
+/// Which sides of a sideways scroll area have columns beyond them: the
+/// view is `view` wide, its content `content`, scrolled by `offset`.
+fn hidden_sides(view: f32, content: f32, offset: f32) -> (bool, bool) {
+    (offset > 1.0, content - view - offset > 1.0)
+}
+
+/// Fades the sides of a sideways scroll area that have columns beyond
+/// them into `fill`, so a column cut at the edge reads as going on.
+fn side_fades<R>(ui: &Ui, out: &egui::scroll_area::ScrollAreaOutput<R>, view: Rect, fill: Color32) {
+    const WIDTH: f32 = 28.0;
+    let (left, right) = hidden_sides(
+        view.width(),
+        out.content_size.x,
+        out.state.clamped_offset().x,
+    );
+    let painter = ui.painter().with_clip_rect(view);
+    let clear = fill.gamma_multiply(0.0);
+    for (hidden, rect, colors) in [
+        (
+            left,
+            Rect::from_min_max(view.min, egui::pos2(view.left() + WIDTH, view.bottom())),
+            [fill, clear, clear, fill],
+        ),
+        (
+            right,
+            Rect::from_min_max(egui::pos2(view.right() - WIDTH, view.top()), view.max),
+            [clear, fill, fill, clear],
+        ),
+    ] {
+        if !hidden {
+            continue;
+        }
+        let mut mesh = epaint::Mesh::default();
+        for (pos, color) in [
+            rect.left_top(),
+            rect.right_top(),
+            rect.right_bottom(),
+            rect.left_bottom(),
+        ]
+        .into_iter()
+        .zip(colors)
+        {
+            mesh.colored_vertex(pos, color);
+        }
+        mesh.add_triangle(0, 1, 2);
+        mesh.add_triangle(0, 2, 3);
+        painter.add(Shape::mesh(mesh));
+    }
+}
+
+/// A cell of a table or grid with its text on the right, for numbers.
+pub fn right(ui: &mut Ui, text: impl Into<egui::WidgetText>) {
+    if ui.is_sizing_pass() {
+        ui.label(text);
+        return;
+    }
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.label(text);
+    });
+}
+
+/// Ctrl+F moves the keyboard focus to the search field `field`.
+pub fn focus_on_ctrl_f(ui: &Ui, field: &egui::Response) {
+    if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::F)) {
+        field.request_focus();
+    }
+}
+
+/// The search of a table toolbar: a label and a field that Ctrl+F focuses
+/// and Escape or the ✖ button clears. Placed inline, so it wraps with the
+/// rest of a `horizontal_wrapped` toolbar in a narrow window.
+pub fn search_bar(ui: &mut Ui, id: egui::Id, text: &mut String, hint: &str, width: f32) {
+    ui.label(crate::i18n::tr("Search:"));
+    let field = ui
+        .add(
+            egui::TextEdit::singleline(text)
+                .id(id)
+                .hint_text(hint)
+                .margin(Margin {
+                    left: 7,
+                    right: 26,
+                    top: 4,
+                    bottom: 4,
+                })
+                .desired_width(width),
+        )
+        .on_hover_text("Ctrl+F");
+    focus_on_ctrl_f(ui, &field);
+    // TextEdit gives up focus on Escape in the same frame.
+    if (field.has_focus() || field.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        text.clear();
+    }
+    // Keep filters stationary as the query becomes non-empty.
+    let clear = Rect::from_center_size(
+        field.rect.right_center() - egui::vec2(13.0, 0.0),
+        Vec2::splat(22.0),
+    );
+    if !text.is_empty()
+        && field.rect.width() >= 40.0
+        && ui
+            .place(clear, egui::Button::new("✖").small().frame(false))
+            .on_hover_text(crate::i18n::tr("Clear search"))
+            .clicked()
+    {
+        text.clear();
+        field.request_focus();
+    }
+}
+
+/// Ends the last cell of a striped grid at the right edge, so its stripes
+/// span the whole card.
+pub fn fill_row(ui: &mut Ui) {
+    let width = ui.available_width();
+    if width > 0.0 {
+        ui.allocate_space(egui::vec2(width, 0.0));
+    }
+}
+
+/// The empty part of a bar or meter.
+pub fn track_color(ui: &Ui) -> Color32 {
+    if ui.visuals().dark_mode {
+        ui.visuals().extreme_bg_color
+    } else {
+        Color32::from_rgb(226, 230, 236)
+    }
+}
+
+/// A tile inside a card, such as a drive: set apart from the card in both
+/// themes.
+pub fn tile_fill(ui: &Ui) -> Color32 {
+    if is_oled(ui.ctx()) {
+        Color32::from_rgb(12, 12, 12)
+    } else if is_frappe(ui.ctx()) {
+        frappe::MANTLE
+    } else if ui.visuals().dark_mode {
+        Color32::from_rgb(35, 41, 50)
+    } else {
+        FIELD_LIGHT
+    }
+}
+
+/// A [`card`] without a title, for a page that is one section.
+pub fn panel<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    egui::Frame::new()
+        .fill(card_fill(ui))
+        .stroke(Stroke::new(
+            1.0,
+            ui.visuals().widgets.noninteractive.bg_stroke.color,
+        ))
+        .corner_radius(SURFACE_RADIUS)
+        .inner_margin(CONTENT_PADDING)
+        .outer_margin(0)
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing = CONTENT_SPACING;
+            ui.set_width(ui.available_width());
+            add(ui)
+        })
+        .inner
+}
+
+/// A large working surface (a table, a list): the raised fill of a panel
+/// without its outline, so the content itself draws the only lines.
+pub fn work_surface<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    egui::Frame::new()
+        .fill(card_fill(ui))
+        .corner_radius(SURFACE_RADIUS)
+        .inner_margin(CONTENT_PADDING)
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing = CONTENT_SPACING;
+            ui.set_width(ui.available_width());
+            add(ui)
+        })
+        .inner
+}
+
+/// The frame and grid of a chart occupying `rect`, tinted with the colour
+/// of its data. Charts draw no tick labels; [`chart_scale`] names the range.
+pub fn chart_backdrop(ui: &Ui, rect: egui::Rect, color: Color32, grid: bool) {
+    let painter = ui.painter_at(rect.expand(1.0));
+    if grid {
+        let stroke = Stroke::new(1.0, color.gamma_multiply(0.13));
+        for i in 1..6 {
+            let x = egui::lerp(rect.left()..=rect.right(), i as f32 / 6.0).round() + 0.5;
+            painter.line_segment(
+                [egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())],
+                stroke,
+            );
+        }
+        for i in 1..4 {
+            let y = egui::lerp(rect.top()..=rect.bottom(), i as f32 / 4.0).round() + 0.5;
+            painter.line_segment(
+                [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
+                stroke,
+            );
+        }
+    }
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(4),
+        Stroke::new(1.0, color.gamma_multiply(0.45)),
+        egui::StrokeKind::Inside,
+    );
+}
+
+/// A line of small text above or below a chart: `left` and `right` at its
+/// two ends, e.g. a title and the top of the scale, or the time span.
+pub fn chart_scale(ui: &mut Ui, left: &str, right: &str) {
+    ui.horizontal(|ui| {
+        ui.set_min_height(14.0);
+        ui.label(RichText::new(left).small().weak());
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(RichText::new(right).small().weak());
+        });
+    });
+}
+
+/// The top of a byte-rate scale: the smallest 1-2-5 step (in binary units,
+/// from 1 KiB/s) that holds `peak`, so the scale moves in calm jumps.
+pub fn rate_ceiling(peak: f64) -> f64 {
+    if !peak.is_finite() || peak <= 1024.0 {
+        return 1024.0;
+    }
+    let mut unit = 1024.0;
+    loop {
+        for step in [1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0] {
+            let ceiling = unit * step;
+            if peak <= ceiling {
+                return ceiling;
+            }
+        }
+        unit *= 1024.0;
+        if unit > 1024f64.powi(6) {
+            return peak;
+        }
+    }
+}
+
+/// A small history graph: area and line of `values` (0..=`max`, newest
+/// last) in `rect`, oldest on the left. Returns where the newest one is.
+pub fn sparkline(
+    painter: &egui::Painter,
+    rect: Rect,
+    values: &VecDeque<f32>,
+    max: f32,
+    slots: usize,
+    color: Color32,
+) -> Option<Pos2> {
+    if values.len() < 2 || max <= 0.0 {
+        return None;
+    }
+    let painter = painter.with_clip_rect(rect);
+    // Reserve the stroke/endpoint footprint, including antialiasing, at 0/100%.
+    let rect = rect.shrink(0.75);
+    let slots = slots.max(values.len()).max(2);
+    let step = rect.width() / (slots - 1) as f32;
+    let start = slots - values.len();
+    let points: Vec<Pos2> = values
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            let x = rect.left() + (start + i) as f32 * step;
+            let y = rect.bottom() - rect.height() * (v / max).clamp(0.0, 1.0);
+            egui::pos2(x, y)
+        })
+        .collect();
+    // The area below the line, as one quad per segment.
+    let mut mesh = epaint::Mesh::default();
+    let fill = color.gamma_multiply(0.38);
+    let clear = color.gamma_multiply(0.015);
+    for w in points.windows(2) {
+        let base = mesh.vertices.len() as u32;
+        for (p, tint) in [
+            (w[0], fill),
+            (w[1], fill),
+            (egui::pos2(w[1].x, rect.bottom()), clear),
+            (egui::pos2(w[0].x, rect.bottom()), clear),
+        ] {
+            mesh.colored_vertex(p, tint);
+        }
+        mesh.add_triangle(base, base + 1, base + 2);
+        mesh.add_triangle(base, base + 2, base + 3);
+    }
+    painter.add(Shape::mesh(mesh));
+    let last = points.last().copied();
+    // Two wide, faint lines under the thin one read as light.
+    if rect.height() >= 24.0 {
+        for (width, strength) in [(7.0, 0.07), (4.0, 0.14)] {
+            painter.add(Shape::line(
+                points.clone(),
+                Stroke::new(width, color.gamma_multiply(strength)),
+            ));
+        }
+    }
+    painter.add(Shape::line(points, Stroke::new(1.75, color)));
+    if rect.height() >= 24.0
+        && let Some(last) = last
+    {
+        painter.circle_filled(last, 4.5, color.gamma_multiply(0.22));
+        painter.circle_filled(last, 2.25, color);
+    }
+    last
+}
+
+/// A ring filled to `percent`, with `center` text inside.
+pub fn ring_gauge(
+    ui: &mut Ui,
+    diameter: f32,
+    percent: f32,
+    color: Color32,
+    center: &str,
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(diameter), egui::Sense::hover());
+    let painter = ui.painter_at(rect);
+    let c = rect.center();
+    let thickness = diameter * 0.085;
+    // A centered path stroke keeps the entire ring inside its allocation.
+    // CircleShape strokes are outside in epaint; treating those as centered
+    // made the old track overflow and get cropped flat on all four sides.
+    let r = diameter * 0.40;
+    let track = if ui.visuals().dark_mode {
+        Color32::from_rgb(48, 52, 61)
+    } else {
+        Color32::from_rgb(226, 230, 236)
+    };
+    let n = (diameter * ui.ctx().pixels_per_point() * 1.5)
+        .ceil()
+        .clamp(64.0, 256.0) as usize;
+    let point = |t: f32, radius: f32| {
+        let a = -std::f32::consts::FRAC_PI_2 + std::f32::consts::TAU * t;
+        c + radius * egui::vec2(a.cos(), a.sin())
+    };
+    // Fine scale marks and a quiet inner rim add depth without obscuring data.
+    for i in 0..20 {
+        let t = i as f32 / 20.0;
+        let outer = diameter / 2.0 - 2.5;
+        painter.line_segment(
+            [point(t, outer - 1.5), point(t, outer)],
+            Stroke::new(1.0, track),
+        );
+    }
+    painter.add(Shape::closed_line(
+        (0..n).map(|i| point(i as f32 / n as f32, r)).collect(),
+        Stroke::new(thickness, track),
+    ));
+    let inner = r - thickness * 0.90;
+    painter.circle_filled(c, inner, color.gamma_multiply(0.035));
+    painter.add(Shape::closed_line(
+        (0..n).map(|i| point(i as f32 / n as f32, inner)).collect(),
+        Stroke::new(0.7, color.gamma_multiply(0.14)),
+    ));
+    let frac = if percent.is_finite() {
+        (percent / 100.0).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    if frac > 0.0 {
+        let steps = (n as f32 * frac).ceil().max(2.0) as usize;
+        let points: Vec<Pos2> = (0..=steps)
+            .map(|i| point(frac * i as f32 / steps as f32, r))
+            .collect();
+        // The arc's own light, within the gauge's allocation.
+        for (width, strength) in [(thickness * 2.0, 0.07), (thickness * 1.5, 0.11)] {
+            let stroke = Stroke::new(width, color.gamma_multiply(strength));
+            painter.add(if frac < 1.0 {
+                Shape::line(points.clone(), stroke)
+            } else {
+                Shape::closed_line(
+                    (0..n).map(|i| point(i as f32 / n as f32, r)).collect(),
+                    stroke,
+                )
+            });
+        }
+        // A spatial tint and round end caps, with no timers or idle animation.
+        let tint = move |_: Rect, p: Pos2| {
+            let t = ((p.y - c.y) / (2.0 * r) + 0.5).clamp(0.0, 1.0);
+            color.gamma_multiply(1.0 - 0.25 * t)
+        };
+        if frac < 1.0 {
+            painter.add(Shape::line(
+                points,
+                epaint::PathStroke::new_uv(thickness, tint),
+            ));
+            for end in [point(0.0, r), point(frac, r)] {
+                painter.circle_filled(end, thickness / 2.0, tint(rect, end));
+            }
+        } else {
+            // Close the loop explicitly: no double cap or seam at 100%.
+            painter.add(Shape::closed_line(
+                (0..n).map(|i| point(i as f32 / n as f32, r)).collect(),
+                epaint::PathStroke::new_uv(thickness, tint),
+            ));
+        }
+    }
+    painter.text(
+        c,
+        egui::Align2::CENTER_CENTER,
+        center,
+        egui::FontId::proportional(diameter * 0.24),
+        ui.visuals().strong_text_color(),
+    );
+    response
+}
+
+/// What must be left below a scroll area's edge for [`more_below`] to show
+/// its button: a little more than a table row.
+const MORE_BELOW_BUTTON_FROM: f32 = 48.0;
+
+fn scroll_key(key: &str) -> egui::Id {
+    egui::Id::unique(("more_below", key))
+}
+
+/// The offset a click on [`more_below`] asked for, for the next
+/// `vertical_scroll_offset` of the scroll area with the same `key`.
+pub fn take_scroll(ui: &Ui, key: &str) -> Option<f32> {
+    ui.data_mut(|d| d.remove_temp::<f32>(scroll_key(key)))
+}
+
+/// While a scroll area's content goes on below its bottom edge: fades that
+/// edge into `fill` and, while more than a row is left, shows a *More
+/// below* button that scrolls most of a view further (see [`take_scroll`]).
+pub fn more_below<R>(
+    ui: &Ui,
+    key: &str,
+    out: &egui::scroll_area::ScrollAreaOutput<R>,
+    fill: Color32,
+) {
+    let view = out.inner_rect;
+    let max_offset = out.content_size.y - view.height();
+    let offset = out.state.clamped_offset().y;
+    if max_offset - offset < 8.0 || view.height() < 80.0 {
+        return;
+    }
+    let painter = ui.painter().with_clip_rect(view);
+    let left = max_offset - offset;
+
+    let fade = Rect::from_min_max(egui::pos2(view.left(), view.bottom() - 36.0), view.max);
+    let mut mesh = epaint::Mesh::default();
+    let clear = fill.gamma_multiply(0.0);
+    for (pos, color) in [
+        (fade.left_top(), clear),
+        (fade.right_top(), clear),
+        (fade.right_bottom(), fill),
+        (fade.left_bottom(), fill),
+    ] {
+        mesh.colored_vertex(pos, color);
+    }
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(Shape::mesh(mesh));
+    // With less than a row left the button would only cover the last row
+    // and its buttons; the fade says enough.
+    if left < MORE_BELOW_BUTTON_FROM {
+        return;
+    }
+
+    let active_accent = accent(ui.ctx());
+    let fg = on_accent(active_accent);
+    let label = crate::i18n::tr("More below");
+    let galley = painter.layout_no_wrap(label.to_owned(), egui::FontId::proportional(13.0), fg);
+    // A rounded pill a little above the edge, with room on both sides of
+    // the chevron and the text.
+    const PAD: f32 = 10.0;
+    const CHEVRON: f32 = 8.0;
+    const GAP: f32 = 6.0;
+    let size = egui::vec2(
+        PAD + CHEVRON + GAP + galley.size().x + PAD,
+        galley.size().y + 6.0,
+    );
+    let rect = Rect::from_center_size(
+        egui::pos2(view.center().x, view.bottom() - 6.0 - size.y / 2.0),
+        size,
+    );
+    let response = ui
+        .interact(rect, scroll_key(key).with("button"), egui::Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    let color = if response.hovered() {
+        active_accent.gamma_multiply(0.85)
+    } else {
+        active_accent
+    };
+    painter.rect_filled(rect, size.y / 2.0, color);
+    // A chevron pointing down, then the text.
+    let c = egui::pos2(rect.left() + PAD + CHEVRON / 2.0, rect.center().y);
+    painter.add(Shape::line(
+        vec![
+            c + egui::vec2(-4.0, -2.0),
+            c + egui::vec2(0.0, 2.0),
+            c + egui::vec2(4.0, -2.0),
+        ],
+        Stroke::new(1.6, fg),
+    ));
+    painter.galley(
+        egui::pos2(
+            rect.left() + PAD + CHEVRON + GAP,
+            rect.center().y - galley.size().y / 2.0,
+        ),
+        galley,
+        fg,
+    );
+    if response.clicked() {
+        let target = (offset + view.height() * 0.85).min(max_offset);
+        ui.data_mut(|d| d.insert_temp(scroll_key(key), target));
+        ui.ctx().request_repaint();
+    }
+}
+
+/// Height a sideways view needs for [`more_right`] to label its button:
+/// about a header and three rows.
+const MORE_RIGHT_LABEL_FROM: f32 = 110.0;
+/// Most of a sideways view's width [`more_right`]'s labelled button may
+/// cover.
+const MORE_RIGHT_LABEL_SHARE: f32 = 0.3;
+/// Size of [`more_right`]'s round button when it shows only the chevron:
+/// a view of a single row still has room for it.
+const MORE_RIGHT_CHEVRON: f32 = 22.0;
+
+fn sideways_key(key: &str) -> egui::Id {
+    egui::Id::unique(("more_right", key))
+}
+
+/// The sideways offset a click on [`more_right`] asked for, for the next
+/// `horizontal_scroll_offset` of the scroll area with the same `key`.
+pub fn take_sideways_scroll(ui: &Ui, key: &str) -> Option<f32> {
+    ui.data_mut(|d| d.remove_temp::<f32>(sideways_key(key)))
+}
+
+/// Shows `area`, a scroll area that goes sideways, and marks the columns
+/// beyond its edges with fades and a *More columns* button (see
+/// [`more_right`]); `fill` is the background the fades go into.
+pub fn sideways<R>(
+    ui: &mut Ui,
+    key: &str,
+    mut area: egui::ScrollArea,
+    fill: Color32,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    if let Some(x) = take_sideways_scroll(ui, key) {
+        area = area.horizontal_scroll_offset(x);
+    }
+    // Its rect as drawn: a list that only scrolls sideways is as tall as
+    // its rows, which its output does not say. Only beside the rows, as
+    // the view can reach below a short table.
+    let shown = ui.scope(|ui| area.show(ui, add));
+    let out = shown.inner;
+    let drawn = shown.response.rect;
+    let bottom = drawn.bottom().min(drawn.top() + out.content_size.y);
+    let view = Rect::from_x_y_ranges(out.inner_rect.x_range(), drawn.top()..=bottom);
+    more_right_in(ui, key, &out, view, fill, &[]);
+    out.inner
+}
+
+/// The part of a scroll area that shows its content: the view can reach
+/// below a short table.
+fn content_view<R>(out: &egui::scroll_area::ScrollAreaOutput<R>) -> Rect {
+    let mut view = out.inner_rect;
+    view.max.y = view.max.y.min(view.min.y + out.content_size.y);
+    view
+}
+
+/// The columns of `columns` (name, right edge on screen) that a view ending
+/// at `view_right` cuts or hides.
+fn columns_beyond(view_right: f32, columns: &[(String, f32)]) -> Vec<&str> {
+    columns
+        .iter()
+        .filter(|(_, right)| *right > view_right + 2.0)
+        .map(|(name, _)| name.as_str())
+        .collect()
+}
+
+/// While a sideways scroll area has columns beyond its edges: fades those
+/// edges into `fill` and, while columns go on to the right, shows a *More
+/// columns* button at the bottom right that names them and scrolls most of
+/// a view further (see [`take_sideways_scroll`]). `columns` are the shown
+/// columns' names and right edges, when known.
+pub fn more_right<R>(
+    ui: &Ui,
+    key: &str,
+    out: &egui::scroll_area::ScrollAreaOutput<R>,
+    fill: Color32,
+    columns: &[(String, f32)],
+) {
+    more_right_in(ui, key, out, content_view(out), fill, columns);
+}
+
+/// [`more_right`] for a scroll area that shows its content in `view`.
+fn more_right_in<R>(
+    ui: &Ui,
+    key: &str,
+    out: &egui::scroll_area::ScrollAreaOutput<R>,
+    view: Rect,
+    fill: Color32,
+    columns: &[(String, f32)],
+) {
+    side_fades(ui, out, view, fill);
+    let offset = out.state.clamped_offset().x;
+    let max_offset = out.content_size.x - view.width();
+    let (_, right) = hidden_sides(view.width(), out.content_size.x, offset);
+    // A table inside a page or panel that scrolls is partly out of sight:
+    // the button goes in the part that shows.
+    let view = view.intersect(ui.clip_rect());
+    if !right || view.width() < 160.0 || view.height() < MORE_RIGHT_CHEVRON {
+        return;
+    }
+    let hidden = columns_beyond(view.right(), columns);
+    // One column out of view is named; more are counted.
+    let label = match hidden.as_slice() {
+        [] => crate::i18n::tr("More columns").to_owned(),
+        [one] => (*one).to_owned(),
+        _ => crate::i18n::format("{0} more columns", &[hidden.len().to_string()]),
+    };
+    let painter = ui.painter().with_clip_rect(view);
+    let active_accent = accent(ui.ctx());
+    let fg = on_accent(active_accent);
+    let galley = painter.layout_no_wrap(label.clone(), egui::FontId::proportional(13.0), fg);
+    const PAD: f32 = 10.0;
+    const CHEVRON: f32 = 6.0;
+    const GAP: f32 = 6.0;
+    let size = egui::vec2(
+        PAD + galley.size().x + GAP + CHEVRON + PAD,
+        galley.size().y + 6.0,
+    );
+    // A table of a row or two, or a narrow one, has no room to spare for
+    // the label: only the chevron then, at the middle of the edge, and the
+    // label on hover.
+    let compact =
+        view.height() < MORE_RIGHT_LABEL_FROM || size.x > view.width() * MORE_RIGHT_LABEL_SHARE;
+    let rect = if compact {
+        Rect::from_center_size(
+            egui::pos2(view.right() - 17.0, view.center().y),
+            egui::vec2(MORE_RIGHT_CHEVRON, MORE_RIGHT_CHEVRON),
+        )
+    } else {
+        Rect::from_min_size(
+            egui::pos2(view.right() - 8.0 - size.x, view.bottom() - 6.0 - size.y),
+            size,
+        )
+    };
+    let response = ui
+        .interact(rect, sideways_key(key).with("button"), egui::Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+    let hint = crate::i18n::tr("Click to scroll right. Shift + mouse wheel also scrolls sideways.");
+    // The tooltip says what the button would: the label when it shows only
+    // the chevron, and the columns' names when they are known.
+    let mut tip = String::new();
+    if compact {
+        tip.push_str(&label);
+    }
+    if hidden.len() > 1 {
+        if !tip.is_empty() {
+            tip.push_str(": ");
+        }
+        tip.push_str(&hidden.join(", "));
+    }
+    if !tip.is_empty() {
+        tip.push_str("\n\n");
+    }
+    tip.push_str(hint);
+    let response = response.on_hover_text(tip);
+    let color = if response.hovered() {
+        active_accent.gamma_multiply(0.85)
+    } else {
+        active_accent
+    };
+    painter.rect_filled(rect, rect.height() / 2.0, color);
+    let c = if compact {
+        rect.center() + egui::vec2(1.0, 0.0)
+    } else {
+        painter.galley(
+            egui::pos2(rect.left() + PAD, rect.center().y - galley.size().y / 2.0),
+            galley,
+            fg,
+        );
+        // After the text.
+        egui::pos2(rect.right() - PAD - CHEVRON / 2.0, rect.center().y)
+    };
+    // A chevron pointing right.
+    painter.add(Shape::line(
+        vec![
+            c + egui::vec2(-2.0, -4.0),
+            c + egui::vec2(2.0, 0.0),
+            c + egui::vec2(-2.0, 4.0),
+        ],
+        Stroke::new(1.6, fg),
+    ));
+    if response.clicked() {
+        let target = (offset + view.width() * 0.85).min(max_offset);
+        ui.data_mut(|d| d.insert_temp(sideways_key(key), target));
+        ui.ctx().request_repaint();
+    }
+}
+
+/// Background of a [`card`].
+pub fn card_fill(ui: &Ui) -> Color32 {
+    if is_oled(ui.ctx()) {
+        Color32::from_rgb(8, 8, 8)
+    } else if is_frappe(ui.ctx()) {
+        frappe::BASE
+    } else if ui.visuals().dark_mode {
+        DARK_CARD
+    } else {
+        Color32::WHITE
+    }
+}
+
+/// A rounded on/off switch with an accessible state; the thumb slides
+/// unless motion is reduced.
+pub fn switch(ui: &mut Ui, value: &mut bool, label: &str) -> egui::Response {
+    let (rect, mut response) = ui.allocate_exact_size(egui::vec2(40.0, 20.0), egui::Sense::click());
+    if response.clicked() {
+        *value = !*value;
+        response.mark_changed();
+    }
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), *value, label)
+    });
+    let on = ui.ctx().animate_bool_responsive(response.id, *value);
+    let dark = ui.visuals().dark_mode;
+    let enabled = ui.is_enabled();
+    let track = rect.shrink(0.5);
+    let radius = CornerRadius::same((track.height() / 2.0) as u8);
+    let off = if dark {
+        Color32::from_rgb(160, 160, 160)
+    } else {
+        Color32::from_rgb(110, 110, 110)
+    };
+    let active_accent = accent(ui.ctx());
+    if *value {
+        let fill = if enabled {
+            active_accent
+        } else {
+            active_accent.gamma_multiply(0.45)
+        };
+        ui.painter().rect_filled(track, radius, fill);
+    } else {
+        let fill = if response.hovered() {
+            ui.visuals().widgets.hovered.weak_bg_fill
+        } else {
+            Color32::TRANSPARENT
+        };
+        ui.painter().rect(
+            track,
+            radius,
+            fill,
+            Stroke::new(1.0, off),
+            egui::StrokeKind::Inside,
+        );
+    }
+    let thumb = if response.hovered() && enabled {
+        6.0
+    } else {
+        5.0
+    };
+    let x = egui::lerp((track.left() + 10.0)..=(track.right() - 10.0), on);
+    ui.painter().circle_filled(
+        egui::pos2(x, track.center().y),
+        thumb,
+        if *value {
+            on_accent(active_accent)
+        } else {
+            off
+        },
+    );
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            rect.expand(2.0),
+            CornerRadius::same((rect.height() / 2.0 + 2.0) as u8),
+            Stroke::new(1.5, ui.visuals().strong_text_color()),
+            egui::StrokeKind::Outside,
+        );
+    }
+    response.on_hover_text(label)
+}
+
+/// A heading above a group of option rows.
+pub fn option_group(ui: &mut Ui, title: &str) {
+    ui.add_space(6.0);
+    ui.label(RichText::new(title).size(15.0).strong());
+}
+
+/// One setting on its own card: an icon, the title and an optional muted
+/// description on the left, the control on the right. Below 560 points the
+/// control moves under the text.
+pub fn option<R>(
+    ui: &mut Ui,
+    glyph: char,
+    title: &str,
+    description: &str,
+    control: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    option_row(ui, glyph, title, description, true, |ui, _| control(ui))
+}
+
+/// An [`option`] whose control is named by the row's title: `control`
+/// receives the title's id for `labelled_by` (a slider, a number field).
+pub fn option_labelled<R>(
+    ui: &mut Ui,
+    glyph: char,
+    title: &str,
+    description: &str,
+    control: impl FnOnce(&mut Ui, egui::Id) -> R,
+) -> R {
+    option_row(ui, glyph, title, description, true, control)
+}
+
+/// An [`option`] whose control already carries `title` as its accessible
+/// name (a switch, a labelled list): the title is only drawn, so assistive
+/// technology does not announce it twice.
+pub fn option_named_by_control<R>(
+    ui: &mut Ui,
+    glyph: char,
+    title: &str,
+    description: &str,
+    control: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    option_row(ui, glyph, title, description, false, |ui, _| control(ui))
+}
+
+fn option_row<R>(
+    ui: &mut Ui,
+    glyph: char,
+    title: &str,
+    description: &str,
+    accessible_title: bool,
+    add: impl FnOnce(&mut Ui, egui::Id) -> R,
+) -> R {
+    egui::Frame::new()
+        .fill(card_fill(ui))
+        .stroke(Stroke::new(
+            1.0,
+            ui.visuals().widgets.noninteractive.bg_stroke.color,
+        ))
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(Margin::symmetric(14, 10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            // The title's id (for `labelled_by`) and the text's height.
+            let text = |ui: &mut Ui| {
+                let shown = ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    let id = if accessible_title {
+                        ui.label(title).id
+                    } else {
+                        drawn_text(ui, title);
+                        egui::Id::NULL
+                    };
+                    if !description.is_empty() {
+                        ui.add(egui::Label::new(RichText::new(description).small().weak()).wrap());
+                    }
+                    id
+                });
+                (shown.inner, shown.response.rect.height())
+            };
+            if ui.available_width() < 560.0 {
+                let (label, _) = ui
+                    .horizontal_top(|ui| {
+                        icon_glyph(ui, glyph, 16.0);
+                        text(ui)
+                    })
+                    .inner;
+                return ui.horizontal_wrapped(|ui| add(ui, label)).inner;
+            }
+            // The control's size from the previous frame keeps it flush
+            // right with its pieces in reading order. egui does not centre
+            // nested layouts in a row, so the icon, the text and the control
+            // are each padded to the row's height, also from the last frame.
+            let size_id = ui.make_persistent_id(("option-control", title));
+            let text_id = size_id.with("text");
+            let control = ui
+                .data(|d| d.get_temp::<egui::Vec2>(size_id))
+                .unwrap_or(egui::vec2(180.0, 0.0));
+            let text_height = ui.data(|d| d.get_temp::<f32>(text_id)).unwrap_or(0.0);
+            let row = control.y.max(text_height);
+            let centre = |ui: &mut Ui, height: f32| ui.add_space(((row - height) / 2.0).max(0.0));
+            ui.horizontal_top(|ui| {
+                let text_width = (ui.available_width() - control.x - 16.0).max(120.0);
+                let (label, measured_text) = ui
+                    .allocate_ui_with_layout(
+                        egui::vec2(text_width, row),
+                        egui::Layout::left_to_right(egui::Align::Min),
+                        |ui| {
+                            ui.vertical(|ui| {
+                                centre(ui, 20.0);
+                                icon_glyph(ui, glyph, 16.0);
+                            });
+                            ui.vertical(|ui| {
+                                centre(ui, text_height);
+                                text(ui)
+                            })
+                            .inner
+                        },
+                    )
+                    .inner;
+                ui.add_space((ui.available_width() - control.x).max(0.0));
+                let shown = ui.vertical(|ui| {
+                    centre(ui, control.y);
+                    ui.horizontal(|ui| add(ui, label))
+                });
+                let measured = shown.inner.response.rect.size();
+                if (measured - control).length() > 0.5 || (measured_text - text_height).abs() > 0.5
+                {
+                    ui.data_mut(|d| {
+                        d.insert_temp(size_id, measured);
+                        d.insert_temp(text_id, measured_text);
+                    });
+                    ui.ctx().request_repaint();
+                }
+                shown.inner.inner
+            })
+            .inner
+        })
+        .inner
+}
+
+/// Body text painted without an accessibility node of its own.
+fn drawn_text(ui: &mut Ui, text: &str) {
+    let galley = ui.painter().layout(
+        text.to_owned(),
+        egui::TextStyle::Body.resolve(ui.style()),
+        ui.visuals().text_color(),
+        ui.available_width(),
+    );
+    let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
+    ui.painter()
+        .galley(rect.min, galley, ui.visuals().text_color());
+}
+
+/// An option that is on or off: a switch with its state written beside it.
+pub fn option_switch(
+    ui: &mut Ui,
+    glyph: char,
+    title: &str,
+    description: &str,
+    value: &mut bool,
+) -> egui::Response {
+    option_named_by_control(ui, glyph, title, description, |ui| {
+        ui.label(crate::i18n::tr(if *value { "On" } else { "Off" }));
+        switch(ui, value, title)
+    })
+}
+
+/// Circular swatch button for an [`AccentChoice`] preset.
+fn accent_swatch(ui: &mut Ui, preset: AccentChoice, selected: bool) -> egui::Response {
+    let label = crate::i18n::tr(preset.label_key());
+    let color = preset.resolve();
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, label)
+    });
+    let center = rect.center();
+    let outer_radius = 10.0;
+    if selected || response.has_focus() {
+        ui.painter().circle_stroke(
+            center,
+            outer_radius + 1.5,
+            Stroke::new(2.0, ui.visuals().strong_text_color()),
+        );
+    } else if response.hovered() {
+        ui.painter().circle_stroke(
+            center,
+            outer_radius + 1.0,
+            Stroke::new(1.5, ui.visuals().weak_text_color()),
+        );
+    }
+    ui.painter()
+        .circle_filled(center, outer_radius - 1.5, color);
+    if selected {
+        ui.painter().circle_filled(center, 2.5, on_accent(color));
+    }
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(label)
+}
+
+/// Accent color selector option row: curated presets and a custom RGB picker.
+pub fn accent_settings(ui: &mut Ui) {
+    option(
+        ui,
+        icon::COLOR,
+        crate::i18n::tr("Accent color"),
+        crate::i18n::tr("Choose a highlight color for controls and selections"),
+        |ui| {
+            let mut current = AccentChoice::load(ui.ctx());
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                if choice(
+                    ui,
+                    &mut current,
+                    AccentChoice::System,
+                    crate::i18n::tr("Windows accent"),
+                )
+                .changed()
+                {
+                    current.apply(ui.ctx());
+                }
+                for preset in AccentChoice::PRESETS {
+                    if accent_swatch(ui, preset, current == preset).clicked() {
+                        preset.apply(ui.ctx());
+                        current = preset;
+                    }
+                }
+                let active = accent(ui.ctx());
+                let mut rgb = [active.r(), active.g(), active.b()];
+                let picker = ui
+                    .color_edit_button_srgb(&mut rgb)
+                    .on_hover_text(crate::i18n::tr("Custom color"));
+                picker.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::Role::Button,
+                        ui.is_enabled(),
+                        crate::i18n::tr("Custom color"),
+                    )
+                });
+                if picker.changed() {
+                    AccentChoice::Custom(rgb).apply(ui.ctx());
+                }
+            });
+        },
+    );
+}
+
+/// A readable settings row: aligned controls on wide screens, stacked on narrow ones.
+pub fn setting_row(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui, egui::Id)) {
+    ui.add_space(3.0);
+    let width = ui.available_width();
+    if width >= 620.0 {
+        let controls = (width * 0.45).clamp(220.0, 360.0);
+        ui.horizontal_top(|ui| {
+            let label = ui
+                .allocate_ui(egui::vec2((width - controls - 16.0).max(0.0), 28.0), |ui| {
+                    ui.set_width((width - controls - 16.0).max(0.0));
+                    ui.label(title)
+                })
+                .inner;
+            ui.add_space(4.0);
+            ui.allocate_ui(egui::vec2(controls, 28.0), |ui| add(ui, label.id));
+        });
+    } else {
+        let label = ui.label(title);
+        add(ui, label.id);
+    }
+    ui.add_space(6.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui_kittest::kittest::Queryable;
+
+    #[test]
+    fn oled_theme_uses_true_black_surfaces() {
+        let ctx = egui::Context::default();
+        AppTheme::Oled.apply(&ctx);
+        let visuals = &ctx.style_of(Theme::Dark).visuals;
+        assert_eq!(visuals.panel_fill, Color32::BLACK);
+        assert_eq!(visuals.window_fill, Color32::BLACK);
+        assert_eq!(visuals.extreme_bg_color, Color32::from_rgb(24, 24, 24));
+        assert_eq!(AppTheme::load(&ctx), AppTheme::Oled);
+    }
+
+    #[test]
+    fn frappe_theme_uses_its_palette_and_keeps_text_readable() {
+        for accent in [
+            AccentChoice::Default,
+            AccentChoice::Blue,
+            AccentChoice::Rose,
+            AccentChoice::Custom([30, 30, 120]),
+            AccentChoice::Custom([250, 250, 250]),
+        ] {
+            let ctx = egui::Context::default();
+            accent.apply(&ctx);
+            AppTheme::Frappe.apply(&ctx);
+            assert_eq!(AppTheme::load(&ctx), AppTheme::Frappe);
+            assert_eq!(
+                ctx.options(|o| o.theme_preference),
+                egui::ThemePreference::Dark
+            );
+            let visuals = &ctx.style_of(Theme::Dark).visuals;
+            assert!(visuals.dark_mode);
+            assert_eq!(visuals.panel_fill, frappe::MANTLE);
+            assert_eq!(visuals.window_fill, frappe::BASE);
+            assert_eq!(visuals.extreme_bg_color, frappe::CRUST);
+            let text = visuals.widgets.noninteractive.fg_stroke.color;
+            let weak = visuals.weak_text_color.unwrap();
+            for surface in [
+                frappe::MANTLE,
+                frappe::BASE,
+                frappe::CRUST,
+                visuals.faint_bg_color,
+            ] {
+                assert!(contrast_ratio(text, surface) >= 4.5, "text on {surface:?}");
+                assert!(
+                    contrast_ratio(weak, surface) >= 4.5,
+                    "weak text on {surface:?}"
+                );
+            }
+            for surface in [frappe::MANTLE, frappe::BASE] {
+                assert!(
+                    contrast_ratio(visuals.hyperlink_color, surface) >= 4.5,
+                    "link on {surface:?} with {accent:?}"
+                );
+            }
+            for fill in [
+                visuals.widgets.inactive.weak_bg_fill,
+                visuals.widgets.hovered.weak_bg_fill,
+                visuals.widgets.active.weak_bg_fill,
+            ] {
+                let ink = visuals.widgets.inactive.fg_stroke.color;
+                assert!(contrast_ratio(ink, fill) >= 4.5, "control text on {fill:?}");
+            }
+            assert!(
+                contrast_ratio(visuals.selection.stroke.color, visuals.selection.bg_fill) >= 4.5,
+                "selected text with {accent:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn frappe_cards_and_chips_follow_the_palette() {
+        let checked = std::cell::Cell::new(false);
+        let mut h = egui_kittest::Harness::builder()
+            .with_theme(Theme::Dark)
+            .build_ui(|ui| {
+                AppTheme::Frappe.apply(ui.ctx());
+                if ui.visuals().panel_fill != frappe::MANTLE {
+                    // The restyle reaches `ui` on the next frame.
+                    return;
+                }
+                assert_eq!(card_fill(ui), frappe::BASE);
+                assert_eq!(tile_fill(ui), frappe::MANTLE);
+                assert_eq!(chip_fill(ui), frappe::SURFACE1);
+                let dark_cpu = cpu();
+                let _hues = hue_scope(ui.ctx());
+                assert_eq!(cpu(), frappe::BLUE);
+                assert_eq!(bad(), frappe::RED);
+                assert_ne!(cpu(), dark_cpu);
+                // Small text in a resource or state colour stays readable on
+                // cards, striped rows and its own pill.
+                for color in [
+                    ACCENT,
+                    cpu(),
+                    memory(),
+                    gpu(),
+                    net_rx(),
+                    net_tx(),
+                    disk_read(),
+                    disk_write(),
+                    good(),
+                    warn(),
+                    bad(),
+                ] {
+                    let text = text_color(ui, color);
+                    let pill = card_fill(ui).blend(color.gamma_multiply(0.16));
+                    let surfaces = [card_fill(ui), ui.visuals().faint_bg_color, pill];
+                    for surface in surfaces {
+                        assert!(
+                            contrast_ratio(text, surface) >= 4.5,
+                            "{color:?} as text on {surface:?}"
+                        );
+                    }
+                    // A hue that is readable as it is keeps the palette's
+                    // own colour instead of a lifted one.
+                    if surfaces.iter().all(|&s| contrast_ratio(color, s) >= 4.5) {
+                        assert_eq!(text, color);
+                    }
+                }
+                for exact in [frappe::GREEN, frappe::YELLOW, frappe::TEAL] {
+                    assert_eq!(text_color(ui, exact), exact);
+                }
+                // Each series of a chart, and each holder on the core tiles,
+                // keeps a hue of its own.
+                let series = [
+                    cpu(),
+                    memory(),
+                    gpu(),
+                    net_rx(),
+                    net_tx(),
+                    disk_read(),
+                    disk_write(),
+                ];
+                for (i, a) in series.iter().enumerate() {
+                    for b in &series[i + 1..] {
+                        assert_ne!(a, b);
+                    }
+                }
+                checked.set(true);
+            });
+        h.run();
+        assert!(checked.get());
+    }
+
+    #[test]
+    fn other_themes_keep_their_hues_and_a_scope_restores_them() {
+        let ctx = egui::Context::default();
+        let dark = [cpu(), memory(), gpu(), good(), warn(), bad()];
+        AppTheme::Dark.apply(&ctx);
+        {
+            let _hues = hue_scope(&ctx);
+            assert_eq!([cpu(), memory(), gpu(), good(), warn(), bad()], dark);
+        }
+        AppTheme::Frappe.apply(&ctx);
+        {
+            let _hues = hue_scope(&ctx);
+            assert_eq!(memory(), frappe::MAUVE);
+        }
+        assert_eq!([cpu(), memory(), gpu(), good(), warn(), bad()], dark);
+    }
+
+    #[test]
+    fn settings_controls_align_and_stack_without_overflow() {
+        for width in [960.0, 420.0] {
+            let mut h = egui_kittest::Harness::builder()
+                .with_size([width, 500.0])
+                .build_ui(|ui| {
+                    setting_row(ui, "Short title", |ui, _| {
+                        let _ = ui.button("First control");
+                    });
+                    setting_row(ui, "A considerably longer setting title", |ui, _| {
+                        let _ = ui.button("Second control");
+                    });
+                });
+            h.run();
+            let first = h.get_by_label("First control").rect();
+            let second = h.get_by_label("Second control").rect();
+            assert!(first.max.x <= width && second.max.x <= width);
+            if width > 620.0 {
+                assert!(
+                    (first.min.x - second.min.x).abs() < 1.0,
+                    "controls share a column: {first:?}, {second:?}"
+                );
+            } else {
+                assert!(first.min.y >= h.get_by_label("Short title").rect().max.y);
+                assert!(
+                    second.min.y
+                        >= h.get_by_label("A considerably longer setting title")
+                            .rect()
+                            .max
+                            .y
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn option_titles_sit_level_with_their_controls() {
+        let mut h = egui_kittest::Harness::builder()
+            .allow_missing_glyphs()
+            .with_size([900.0, 300.0])
+            .build_ui(|ui| {
+                option(ui, icon::GLOBE, "Single line", "", |ui| {
+                    ui.add(egui::Button::new("Wide control").min_size(egui::vec2(160.0, 32.0)))
+                });
+            });
+        h.run_steps(3);
+        let title = h.get_by_label("Single line").rect().center().y;
+        let control = h.get_by_label("Wide control").rect().center().y;
+        assert!(
+            (title - control).abs() <= 1.5,
+            "title {title}, control {control}"
+        );
+    }
+
+    #[test]
+    fn rate_scales_move_in_calm_steps() {
+        assert_eq!(rate_ceiling(0.0), 1024.0);
+        assert_eq!(rate_ceiling(1024.0), 1024.0);
+        assert_eq!(rate_ceiling(1500.0), 2048.0);
+        assert_eq!(rate_ceiling(300.0 * 1024.0), 500.0 * 1024.0);
+        assert_eq!(rate_ceiling(600.0 * 1024.0), 1024.0 * 1024.0);
+        assert_eq!(rate_ceiling(f64::NAN), 1024.0);
+    }
+
+    #[test]
+    fn both_themes_share_rounded_controls_and_soft_flyouts() {
+        let ctx = egui::Context::default();
+        apply(&ctx);
+        for theme in [Theme::Light, Theme::Dark] {
+            let s = ctx.style_of(theme);
+            assert_eq!(s.spacing.item_spacing, CONTENT_SPACING);
+            assert_eq!(s.spacing.button_padding, CONTROL_PADDING);
+            assert_eq!(s.spacing.window_margin, CONTENT_PADDING);
+            assert_eq!(s.spacing.menu_margin, Margin::same(6));
+            assert_eq!(s.spacing.scroll.bar_inner_margin, 0.0);
+            assert_eq!(s.spacing.scroll.bar_outer_margin, 0.0);
+            assert_eq!(s.visuals.window_corner_radius, SURFACE_RADIUS);
+            assert_eq!(s.visuals.menu_corner_radius, SURFACE_RADIUS);
+            assert_ne!(s.visuals.popup_shadow, epaint::Shadow::NONE);
+            for w in [
+                &s.visuals.widgets.noninteractive,
+                &s.visuals.widgets.inactive,
+                &s.visuals.widgets.hovered,
+                &s.visuals.widgets.active,
+                &s.visuals.widgets.open,
+            ] {
+                assert_eq!(w.corner_radius, CONTROL_RADIUS);
+            }
+            assert_eq!(s.visuals.widgets.inactive.bg_stroke.width, 1.0);
+        }
+    }
+
+    #[test]
+    fn gauges_keep_all_painted_geometry_inside_their_allocation() {
+        for (diameter, dpi, theme, percent) in [48.0, 60.0, 72.0, 100.0]
+            .into_iter()
+            .flat_map(|d| [1.0, 1.25, 1.5, 2.0].into_iter().map(move |dpi| (d, dpi)))
+            .flat_map(|(d, dpi)| {
+                [Theme::Light, Theme::Dark]
+                    .into_iter()
+                    .map(move |theme| (d, dpi, theme))
+            })
+            .flat_map(|(d, dpi, theme)| {
+                [0.0, 1.0, 42.0, 99.0, 100.0]
+                    .into_iter()
+                    .map(move |p| (d, dpi, theme, p))
+            })
+        {
+            let mut h = egui_kittest::Harness::builder()
+                .with_size([200.0, 180.0])
+                .with_pixels_per_point(dpi)
+                .with_theme(theme)
+                .build_ui_state(
+                    move |ui, rect: &mut Rect| {
+                        *rect = ring_gauge(ui, diameter, percent, cpu(), &format!("{percent:.0}%"))
+                            .rect;
+                    },
+                    Rect::NOTHING,
+                );
+            h.run();
+            let rect = *h.state();
+            let shapes = h
+                .output()
+                .shapes
+                .iter()
+                .filter(|s| s.clip_rect == rect)
+                .cloned()
+                .collect();
+            let primitives = h.ctx.tessellate(shapes, h.ctx.pixels_per_point());
+            assert!(!primitives.is_empty());
+            for primitive in primitives {
+                if let epaint::Primitive::Mesh(mesh) = primitive.primitive {
+                    for vertex in mesh.vertices {
+                        assert!(
+                            rect.expand(0.05).contains(vertex.pos),
+                            "{diameter}px/{dpi}x/{percent}% gauge is clipped: {:?} outside {rect:?}",
+                            vertex.pos
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[cfg(feature = "visual-tests")]
+    #[test]
+    fn render_gauge_review() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/visual-review/gauges");
+        std::fs::create_dir_all(&root).unwrap();
+        for (name, theme) in [("dark", Theme::Dark), ("light", Theme::Light)] {
+            for dpi in [1.0, 1.25, 1.5, 2.0] {
+                let mut h = egui_kittest::Harness::builder()
+                    .with_size([880.0, 420.0])
+                    .with_pixels_per_point(dpi)
+                    .with_theme(theme)
+                    .build_ui(move |ui| {
+                        apply(ui.ctx());
+                        ui.ctx().set_theme(theme);
+                        ui.heading("Resource gauges");
+                        ui.label("Native vector rendering · 0–100% · DPI scaling");
+                        ui.add_space(0.0);
+                        for diameter in [48.0, 72.0, 100.0] {
+                            ui.horizontal(|ui| {
+                                ui.set_height(diameter + 12.0);
+                                ui.label(format!("{diameter:.0} pt"));
+                                for (percent, accent) in [
+                                    (0.0, cpu()),
+                                    (1.0, cpu()),
+                                    (42.0, cpu()),
+                                    (50.0, memory()),
+                                    (70.0, warn()),
+                                    (99.0, bad()),
+                                    (100.0, gpu()),
+                                ] {
+                                    ring_gauge(
+                                        ui,
+                                        diameter,
+                                        percent,
+                                        accent,
+                                        &format!("{percent:.0}%"),
+                                    );
+                                    ui.add_space(0.0);
+                                }
+                            });
+                        }
+                    });
+                h.run();
+                h.render()
+                    .expect("GPU render")
+                    .save(root.join(format!("{name}-{dpi}x.png")))
+                    .unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn load_colours() {
+        assert_eq!(load_color(95.0), bad());
+        assert_eq!(load_color(70.0), warn());
+        assert_eq!(load_color(10.0), good());
+    }
+
+    #[test]
+    fn resource_text_and_secondary_text_have_readable_contrast() {
+        fn luminance(c: Color32) -> f32 {
+            let channel = |v: u8| {
+                let v = f32::from(v) / 255.0;
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            channel(c.r()) * 0.2126 + channel(c.g()) * 0.7152 + channel(c.b()) * 0.0722
+        }
+        let contrast = |a: Color32, b: Color32| {
+            let (a, b) = (luminance(a), luminance(b));
+            (a.max(b) + 0.05) / (a.min(b) + 0.05)
+        };
+        for theme in [Theme::Dark, Theme::Light] {
+            let mut h = egui_kittest::Harness::builder()
+                .with_theme(theme)
+                .with_context_setup(apply)
+                .build_ui(|ui| {
+                    for color in [
+                        cpu(),
+                        memory(),
+                        gpu(),
+                        net_rx(),
+                        net_tx(),
+                        disk_read(),
+                        disk_write(),
+                        good(),
+                        warn(),
+                        bad(),
+                    ] {
+                        assert!(contrast(text_color(ui, color), ui.visuals().panel_fill) >= 4.5);
+                        assert!(contrast(text_color(ui, color), card_fill(ui)) >= 4.5);
+                    }
+                    for surface in [ui.visuals().panel_fill, card_fill(ui)] {
+                        assert!(contrast(ui.visuals().weak_text_color(), surface) >= 4.5);
+                    }
+                    ui.label("Contrast checked");
+                });
+            h.run();
+        }
+    }
+
+    #[test]
+    fn more_below_shows_until_the_end_and_scrolls() {
+        let mut h = egui_kittest::Harness::builder()
+            .allow_missing_glyphs()
+            .with_size([400.0, 300.0])
+            .build_ui(|ui| {
+                let mut area = egui::ScrollArea::vertical()
+                    .id_salt("list")
+                    .auto_shrink([false, false]);
+                if let Some(y) = take_scroll(ui, "list") {
+                    area = area.vertical_scroll_offset(y);
+                }
+                let out = area.show(ui, |ui| {
+                    for i in 0..60 {
+                        ui.label(format!("row {i}"));
+                    }
+                });
+                ui.data_mut(|d| {
+                    d.insert_temp(egui::Id::unique("offset"), out.state.clamped_offset().y)
+                });
+                more_below(ui, "list", &out, ui.visuals().panel_fill);
+            });
+        h.run();
+        let offset = |h: &egui_kittest::Harness<'_>| {
+            h.ctx
+                .data(|d| d.get_temp::<f32>(egui::Id::unique("offset")))
+                .unwrap()
+        };
+        assert_eq!(offset(&h), 0.0);
+        for _ in 0..10 {
+            if h.query_by_label("More below").is_none() {
+                break;
+            }
+            let before = offset(&h);
+            h.get_by_label("More below").click();
+            h.run();
+            assert!(offset(&h) > before, "a click scrolls down");
+        }
+        assert!(h.query_by_label("More below").is_none(), "gone at the end");
+        assert!(h.query_by_label("row 59").is_some());
+    }
+
+    #[test]
+    fn sideways_tables_fade_the_sides_with_columns_beyond() {
+        assert_eq!(hidden_sides(500.0, 500.0, 0.0), (false, false), "fits");
+        assert_eq!(hidden_sides(500.0, 800.0, 0.0), (false, true), "start");
+        assert_eq!(hidden_sides(500.0, 800.0, 150.0), (true, true), "middle");
+        assert_eq!(hidden_sides(500.0, 800.0, 300.0), (true, false), "end");
+    }
+
+    #[test]
+    fn columns_beyond_the_view_are_named_once_cut() {
+        let columns = [
+            ("Name".to_owned(), 200.0),
+            ("CPU".to_owned(), 400.0),
+            ("Threads".to_owned(), 405.0),
+            ("Handles".to_owned(), 600.0),
+        ];
+        assert_eq!(columns_beyond(400.0, &columns), ["Threads", "Handles"]);
+        assert!(columns_beyond(600.0, &columns).is_empty());
+    }
+
+    #[test]
+    fn clearing_a_query_keeps_the_filter_in_place_and_refocuses_search() {
+        use egui_kittest::kittest::Queryable;
+        let id = egui::Id::unique("stable-query");
+        let mut h = egui_kittest::Harness::builder()
+            .allow_missing_glyphs()
+            .with_size([360.0, 160.0])
+            .build_ui_state(
+                move |ui, text: &mut String| {
+                    ui.horizontal_wrapped(|ui| {
+                        search_bar(ui, id, text, "Name", 190.0);
+                        ui.label("Filter");
+                    });
+                },
+                String::new(),
+            );
+        h.run();
+        let initial = h.get_by_label("Filter").rect();
+        *h.state_mut() = "example".into();
+        h.run();
+        assert_eq!(initial, h.get_by_label("Filter").rect());
+        h.get_by_label("✖").click();
+        h.run();
+        assert!(h.state().is_empty());
+        assert!(h.ctx.memory(|m| m.has_focus(id)));
+    }
+
+    #[test]
+    fn compact_table_controls_stay_outside_rows_and_scroll_both_ways() {
+        use egui_kittest::kittest::Queryable;
+        let mut h = egui_kittest::Harness::builder()
+            .with_size([420.0, 240.0])
+            .build_ui(|ui| {
+                table_panel(ui, "test", 640.0, |ui| {
+                    ui.label("first");
+                    ui.add_space(60.0);
+                    ui.label("last");
+                });
+            });
+        h.run();
+        let start = h.get_by_label("first").rect().left();
+        let next = h.get_by_label("More columns");
+        assert!(next.rect().right() <= 420.0);
+        next.click();
+        h.run();
+        assert!(h.get_by_label("first").rect().left() < start - 100.0);
+        h.get_by_label("Back").click();
+        h.run();
+        assert!((h.get_by_label("first").rect().left() - start).abs() < 1.0);
+    }
+
+    #[test]
+    fn sideways_areas_offer_the_columns_beyond_and_scroll_to_them() {
+        use egui_kittest::kittest::Queryable;
+        // Content `extra` wider than the view: the button shows only while
+        // columns go on to the right, and a click brings them closer. A
+        // table of a row or two gets it too, as a chevron.
+        for (extra, height, shown) in [
+            (0.0, 120.0, false),
+            (600.0, 120.0, true),
+            (600.0, 40.0, true),
+        ] {
+            let mut h = egui_kittest::Harness::builder()
+                .allow_missing_glyphs()
+                .with_size([400.0, 300.0])
+                .build_ui(move |ui| {
+                    sideways(
+                        ui,
+                        "wide",
+                        egui::ScrollArea::horizontal().auto_shrink([false, true]),
+                        ui.visuals().panel_fill,
+                        |ui| {
+                            let width = ui.available_width() + extra;
+                            ui.allocate_space(egui::vec2(width, height));
+                            ui.label("first");
+                        },
+                    );
+                });
+            h.run();
+            assert_eq!(
+                h.query_by_label("More columns").is_some(),
+                shown,
+                "{extra} {height}"
+            );
+            if shown {
+                let before = h.get_by_label("first").rect().left();
+                h.get_by_label("More columns").click();
+                h.run();
+                let after = h.get_by_label("first").rect().left();
+                assert!(after < before - 100.0, "{before} -> {after}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_wide_table_taller_than_its_page_offers_its_columns_where_it_shows() {
+        use egui_kittest::kittest::Queryable;
+        // A long, wide list in a page that scrolls (as in the inspector),
+        // scrolled past the list's top: the button sits in the part of the
+        // list in view, not above the window.
+        let mut h = egui_kittest::Harness::builder()
+            .allow_missing_glyphs()
+            .with_size([400.0, 300.0])
+            .build_ui(|ui| {
+                egui::ScrollArea::vertical()
+                    .vertical_scroll_offset(400.0)
+                    .show(ui, |ui| {
+                        ui.add_space(120.0);
+                        sideways(
+                            ui,
+                            "long",
+                            egui::ScrollArea::horizontal().auto_shrink([false, true]),
+                            ui.visuals().panel_fill,
+                            |ui| {
+                                let width = ui.available_width() + 600.0;
+                                for _ in 0..60 {
+                                    ui.allocate_space(egui::vec2(width, 18.0));
+                                }
+                            },
+                        );
+                    });
+            });
+        h.run();
+        let rect = h.get_by_label("More columns").rect();
+        assert!(rect.min.y >= 0.0 && rect.max.y <= 300.0, "{rect:?}");
+    }
+
+    #[test]
+    fn more_below_leaves_a_last_row_uncovered() {
+        // Content taller than the view by `extra`: the button shows only
+        // when more than a row is hidden.
+        for (extra, shown) in [(30.0, false), (200.0, true)] {
+            let h = egui_kittest::Harness::builder()
+                .allow_missing_glyphs()
+                .with_size([400.0, 300.0])
+                .build_ui(move |ui| {
+                    let out = egui::ScrollArea::vertical()
+                        .id_salt("list")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            let height = ui.available_height() + extra;
+                            ui.allocate_space(egui::vec2(100.0, height));
+                        });
+                    more_below(ui, "list", &out, ui.visuals().panel_fill);
+                });
+            assert_eq!(
+                h.query_by_label("More below").is_some(),
+                shown,
+                "{extra} px hidden"
+            );
+        }
+    }
+
+    #[test]
+    fn styles_and_drawings_render_in_both_themes() {
+        for theme in [Theme::Light, Theme::Dark] {
+            let values: VecDeque<f32> = [0.0, 50.0, 100.0, 20.0].into_iter().collect();
+            let mut h = egui_kittest::Harness::builder()
+                .allow_missing_glyphs()
+                .with_size([600.0, 400.0])
+                .build_ui(move |ui| {
+                    apply(ui.ctx());
+                    ui.ctx().set_theme(theme);
+                    card(ui, "Section", |ui| {
+                        ui.label("inside");
+                        let (rect, _) =
+                            ui.allocate_exact_size(egui::vec2(100.0, 30.0), egui::Sense::hover());
+                        sparkline(ui.painter(), rect, &values, 100.0, 60, cpu());
+                        // Too little data or no scale: nothing drawn.
+                        sparkline(
+                            ui.painter(),
+                            rect,
+                            &values.iter().take(1).copied().collect(),
+                            100.0,
+                            60,
+                            cpu(),
+                        );
+                        sparkline(ui.painter(), rect, &values, 0.0, 60, cpu());
+                        ring_gauge(ui, 100.0, 42.0, load_color(42.0), "42%");
+                        ring_gauge(ui, 100.0, 0.0, good(), "0%");
+                    });
+                });
+            h.run();
+            assert!(h.query_by_label("Section").is_some());
+            assert!(h.query_by_label("inside").is_some());
+            let style = h.ctx.style_of(theme);
+            assert_eq!(style.visuals.dark_mode, theme == Theme::Dark);
+            assert!(style.visuals.hyperlink_color.is_opaque());
+            if theme == Theme::Dark {
+                assert_eq!(style.visuals.hyperlink_color, ACCENT);
+            } else {
+                assert!(
+                    style.visuals.hyperlink_color.r() < ACCENT.r(),
+                    "links use a darker orange on white"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn rate_ceiling_returns_finite_floor_for_non_finite_or_negative_peaks() {
+        assert_eq!(rate_ceiling(f64::NAN), 1024.0);
+        assert_eq!(rate_ceiling(f64::INFINITY), 1024.0);
+        assert_eq!(rate_ceiling(f64::NEG_INFINITY), 1024.0);
+        assert_eq!(rate_ceiling(-50.0), 1024.0);
+        assert_eq!(rate_ceiling(500.0), 1024.0);
+        assert_eq!(rate_ceiling(1500.0), 2048.0);
+        assert_eq!(rate_ceiling(1024.0 * 1024.0 * 3.0), 1024.0 * 1024.0 * 5.0);
+    }
+
+    #[test]
+    fn accent_choice_persists_and_updates_visuals_in_all_themes() {
+        let ctx = egui::Context::default();
+        apply(&ctx);
+        assert_eq!(AccentChoice::load(&ctx), AccentChoice::Default);
+        assert_eq!(accent(&ctx), ACCENT);
+
+        AccentChoice::Blue.apply(&ctx);
+        assert_eq!(AccentChoice::load(&ctx), AccentChoice::Blue);
+        assert_eq!(accent(&ctx), AccentChoice::Blue.resolve());
+        assert_eq!(
+            ctx.style_of(Theme::Dark)
+                .visuals
+                .widgets
+                .active
+                .bg_stroke
+                .color,
+            AccentChoice::Blue.resolve()
+        );
+        assert_eq!(
+            ctx.style_of(Theme::Light)
+                .visuals
+                .widgets
+                .active
+                .bg_stroke
+                .color,
+            AccentChoice::Blue.resolve()
+        );
+
+        let custom = [16, 180, 120];
+        AccentChoice::Custom(custom).apply(&ctx);
+        assert_eq!(AccentChoice::load(&ctx), AccentChoice::Custom(custom));
+        assert_eq!(accent(&ctx), Color32::from_rgb(16, 180, 120));
+
+        AppTheme::Oled.apply(&ctx);
+        assert_eq!(
+            ctx.style_of(Theme::Dark).visuals.selection.stroke.color,
+            Color32::from_rgb(16, 180, 120)
+        );
+        assert_eq!(ctx.style_of(Theme::Dark).visuals.panel_fill, Color32::BLACK);
+    }
+
+    #[test]
+    fn accent_settings_ui_switches_presets() {
+        let _language = crate::i18n::scope(crate::i18n::Language::English);
+        let mut h = egui_kittest::Harness::builder()
+            .allow_missing_glyphs()
+            .with_size([900.0, 300.0])
+            .build_ui(|ui| {
+                accent_settings(ui);
+            });
+        h.run_steps(2);
+        h.get_by_label("Blue").click();
+        h.run_steps(2);
+        assert_eq!(AccentChoice::load(&h.ctx), AccentChoice::Blue);
+
+        h.get_by_label("Windows accent").click();
+        h.run_steps(2);
+        assert_eq!(AccentChoice::load(&h.ctx), AccentChoice::System);
+
+        h.get_by_label("Rust orange").click();
+        h.run_steps(2);
+        assert_eq!(AccentChoice::load(&h.ctx), AccentChoice::Default);
+    }
+
+    #[test]
+    fn accent_colours_meet_contrast_requirements_in_all_themes() {
+        let extremes = [
+            AccentChoice::Custom([0, 0, 0]),
+            AccentChoice::Custom([10, 15, 40]),
+            AccentChoice::Custom([255, 255, 255]),
+            AccentChoice::Custom([245, 245, 220]),
+            AccentChoice::Custom([255, 255, 0]),
+            AccentChoice::Custom([0, 255, 255]),
+            AccentChoice::Custom([0, 0, 255]),
+            AccentChoice::Custom([255, 0, 0]),
+            AccentChoice::Custom([0, 255, 0]),
+            AccentChoice::Custom([255, 0, 255]),
+            AccentChoice::Custom([128, 128, 128]),
+        ];
+        for choice in AccentChoice::PRESETS.into_iter().chain(extremes) {
+            let color = choice.resolve();
+            assert!(
+                contrast_ratio(on_accent(color), color) >= 4.5,
+                "on_accent contrast failed for {choice:?}"
+            );
+            let (resting, hover, active, fg) = primary_action_fills(color);
+            for (state, fill) in [("resting", resting), ("hover", hover), ("active", active)] {
+                assert!(
+                    contrast_ratio(fg, fill) >= 4.5,
+                    "primary_action {state} contrast failed for {choice:?}"
+                );
+            }
+            for app_theme in [AppTheme::Light, AppTheme::Dark, AppTheme::Oled] {
+                let egui_theme = if app_theme == AppTheme::Light {
+                    Theme::Light
+                } else {
+                    Theme::Dark
+                };
+                let mut h = egui_kittest::Harness::builder()
+                    .with_theme(egui_theme)
+                    .with_context_setup(move |ctx| {
+                        app_theme.apply(ctx);
+                        choice.apply(ctx);
+                    })
+                    .build_ui(move |ui| {
+                        let text = accent_text(ui);
+                        let link = ui.visuals().hyperlink_color;
+                        let surfaces = [ui.visuals().panel_fill, card_fill(ui)];
+                        for surface in surfaces {
+                            assert!(
+                                contrast_ratio(text, surface) >= 4.5,
+                                "accent_text contrast failed for {choice:?} in {app_theme:?}"
+                            );
+                            assert!(
+                                contrast_ratio(link, surface) >= 4.5,
+                                "hyperlink_color contrast failed for {choice:?} in {app_theme:?}"
+                            );
+                        }
+                        assert!(
+                            contrast_ratio(text, ui.visuals().selection.bg_fill) >= 4.5,
+                            "accent_text on selection failed for {choice:?} in {app_theme:?}"
+                        );
+                        ui.label("Contrast checked");
+                    });
+                h.run();
+            }
+        }
+    }
+}

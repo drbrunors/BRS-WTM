@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "python -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard_exhaustion.py\"",
+            "statusMessage": "Checking for resource-exhaustion code...",
+            "timeout": 10,
+            "type": "command"
+          }
+        ],
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|mcp__dfmt__dfmt_write|mcp__dfmt__dfmt_edit|mcp__dfmt__dfmt_exec"
+      }
+    ]
+  }
+}

@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Toolchain
+        run: rustup show
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Docs
+        run: cargo doc --locked --workspace --no-deps --document-private-items
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+      - name: Test
+        timeout-minutes: 30
+        run: cargo test --locked --workspace
+
+      - name: Hardware provider
+        shell: pwsh
+        run: scripts/build-hardware.ps1
+
+      - name: Lint PowerShell scripts
+        shell: pwsh
+        run: |
+          foreach ($f in Get-ChildItem scripts -Recurse -Filter *.ps1) {
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errors)
+            if ($errors) { $errors | ForEach-Object { Write-Error "$($f.Name): $($_.Message)" }; exit 1 }
+          }
+
+  package:
+    runs-on: windows-latest
+    needs: check
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Toolchain
+        run: rustup show
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build release
+        run: cargo build --locked --release --workspace
+
+      - name: Hardware provider
+        shell: pwsh
+        run: scripts/build-hardware.ps1 -OutputDir target/release/hardware
+
+      - name: ZIP
+        shell: pwsh
+        run: |
+          $stage = New-Item -ItemType Directory -Path dist/brswtm -Force
+          Copy-Item target/release/brswtm.exe, target/release/brs.exe, target/release/brswtm-service.exe $stage
+          Copy-Item target/release/hardware $stage -Recurse
+          Copy-Item README.md, LICENSE, CHANGELOG.md $stage
+          Compress-Archive -Path "$stage/*" -DestinationPath dist/brswtm-x86_64-pc-windows-msvc.zip -Force
+
+      - name: MSI
+        shell: pwsh
+        run: |
+          dotnet tool restore
+          dotnet wix extension add WixToolset.Util.wixext/5.0.2
+          $version = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value
+          dotnet wix build installer/BRSWTM.wxs -ext WixToolset.Util.wixext -arch x64 -d Version=$version -d BinDir=target/release -o "dist/BRSWTM-$version-x64.msi"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: brs-wtm-windows
+          path: |
+            dist/brswtm-x86_64-pc-windows-msvc.zip
+            dist/BRSWTM-*.msi
+          if-no-files-found: error

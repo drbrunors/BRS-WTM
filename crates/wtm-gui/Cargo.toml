@@ -1,0 +1,61 @@
+[package]
+name = "wtm-gui"
+description = "BRS WTM graphical task manager"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "brswtm"
+path = "src/main.rs"
+
+[features]
+# Opt-in GPU rendering for local visual review; regular tests stay headless.
+visual-tests = ["egui_kittest/wgpu"]
+
+[dependencies]
+wtm-core.workspace = true
+wtm-sys.workspace = true
+wtm-ipc.workspace = true
+wtm-policy.workspace = true
+chrono.workspace = true
+# Rendered with OpenGL (glow): the default wgpu back end loads Direct3D and
+# Vulkan drivers and costs the window close to 200 MB more memory. wgpu is
+# built in with Direct3D 12 alone, for `--software-rendering` (renderer.rs).
+eframe = { workspace = true, features = [
+    "accesskit",
+    "clipboard",
+    "default_fonts",
+    "glow",
+    "links",
+    "persistence",
+    "system_fonts",
+    "wgpu_no_default_features",
+] }
+egui_extras.workspace = true
+egui_plot.workspace = true
+notify-rust.workspace = true
+raw-window-handle = "0.6.2"
+ron.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tray-icon.workspace = true
+wgpu = { workspace = true, features = ["dx12", "std", "wgsl"] }
+winreg.workspace = true
+
+[build-dependencies]
+winresource.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+# Starts the desktop monitor's native window test off the main thread.
+egui-winit = { version = "0.37.0", default-features = false }
+egui_kittest = { version = "0.37.0", features = ["eframe"] }
+# GPU reviews use the same on-demand Windows font fallback as the app.
+egui_system_font_provider = "0.37.0"

@@ -1,0 +1,70 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  ASSET: brswtm-x86_64-pc-windows-msvc.zip
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Release identity
+        shell: pwsh
+        run: scripts/ci/verify-release.ps1 -Tag $env:TAG
+
+      - name: Toolchain
+        run: rustup show
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Test
+        timeout-minutes: 30
+        run: cargo test --locked --workspace
+
+      - name: Build
+        run: cargo build --locked --release --workspace
+
+      - name: Hardware provider
+        shell: pwsh
+        run: scripts/build-hardware.ps1 -OutputDir target/release/hardware
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $stage = New-Item -ItemType Directory -Path dist/brswtm -Force
+          Copy-Item target/release/brswtm.exe, target/release/brs.exe, target/release/brswtm-service.exe $stage
+          Copy-Item target/release/hardware $stage -Recurse
+          Copy-Item README.md, LICENSE, CHANGELOG.md $stage
+          Compress-Archive -Path "$stage/*" -DestinationPath "dist/$env:ASSET" -Force
+          $hash = (Get-FileHash -Algorithm SHA256 "dist/$env:ASSET").Hash.ToLowerInvariant()
+          Set-Content -Path "dist/$env:ASSET.sha256" -Value "$hash  $env:ASSET" -NoNewline
+
+          dotnet tool restore
+          dotnet wix extension add WixToolset.Util.wixext/5.0.2
+          $version = $env:TAG.TrimStart('v')
+          $msi = "BRSWTM-$version-x64.msi"
+          dotnet wix build installer/BRSWTM.wxs -ext WixToolset.Util.wixext -arch x64 -d Version=$version -d BinDir=target/release -o "dist/$msi"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $msiHash = (Get-FileHash -Algorithm SHA256 "dist/$msi").Hash.ToLowerInvariant()
+          Set-Content -Path "dist/$msi.sha256" -Value "$msiHash  $msi" -NoNewline
+
+      - name: Publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:TAG dist/$env:ASSET dist/$env:ASSET.sha256 dist/BRSWTM-*.msi dist/BRSWTM-*.msi.sha256 --title "BRS WTM $env:TAG" --notes-file CHANGELOG.md
