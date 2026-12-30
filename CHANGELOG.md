@@ -36,4 +36,4 @@ Criado por Ti-BrunoSaraiva @BRSinformatica
 
 ### Fixed
 
-- Primeira versão: não há correções de versões anteriores.
+- Letras B, R e S do ícone, com o mesmo peso, para o monograma ler BRS com clareza.

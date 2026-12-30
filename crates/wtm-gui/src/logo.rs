@@ -41,124 +41,135 @@ fn paint(color: &mut [f32; 3], sample: [f32; 3], distance: f32, px: f32) {
     }
 }
 
-/// Distância aproximada de um traço de letra, em coordenadas 0..1.
-fn stem(x: f32, y: f32, x0: f32, y0: f32, x1: f32, y1: f32, w: f32) -> f32 {
+fn dist_to_segment(x: f32, y: f32, x0: f32, y0: f32, x1: f32, y1: f32) -> f32 {
     let (px, py) = (x - x0, y - y0);
     let (bx, by) = (x1 - x0, y1 - y0);
-    let h = ((px * bx + py * by) / (bx * bx + by * by).max(1e-6)).clamp(0.0, 1.0);
-    ((px - bx * h).powi(2) + (py - by * h).powi(2)).sqrt() - w / 2.0
+    let t = ((px * bx + py * by) / (bx * bx + by * by).max(1e-6)).clamp(0.0, 1.0);
+    ((px - bx * t).powi(2) + (py - by * t).powi(2)).sqrt()
+}
+
+fn stroke_polyline(x: f32, y: f32, pts: &[(f32, f32)], half: f32) -> f32 {
+    let mut distance = f32::INFINITY;
+    for pair in pts.windows(2) {
+        distance = distance.min(dist_to_segment(
+            x, y, pair[0].0, pair[0].1, pair[1].0, pair[1].1,
+        ));
+    }
+    distance - half
+}
+
+fn map_letter(left: f32, top: f32, w: f32, h: f32, u: f32, v: f32) -> (f32, f32) {
+    (left + u * w, top + v * h)
+}
+
+/// Meia espessura comum das letras B, R e S.
+fn letter_half(h: f32) -> f32 {
+    h * 0.108
+}
+
+fn letter_b_strokes(left: f32, top: f32, w: f32, h: f32) -> [[(f32, f32); 7]; 3] {
+    let p = |u, v| map_letter(left, top, w, h, u, v);
+    [
+        [
+            p(0.24, 0.08),
+            p(0.24, 0.22),
+            p(0.24, 0.36),
+            p(0.24, 0.50),
+            p(0.24, 0.64),
+            p(0.24, 0.78),
+            p(0.24, 0.92),
+        ],
+        [
+            p(0.24, 0.10),
+            p(0.50, 0.08),
+            p(0.74, 0.16),
+            p(0.80, 0.30),
+            p(0.70, 0.44),
+            p(0.46, 0.50),
+            p(0.24, 0.50),
+        ],
+        [
+            p(0.24, 0.50),
+            p(0.52, 0.50),
+            p(0.78, 0.58),
+            p(0.84, 0.72),
+            p(0.72, 0.88),
+            p(0.46, 0.92),
+            p(0.24, 0.92),
+        ],
+    ]
+}
+
+fn letter_r_strokes(left: f32, top: f32, w: f32, h: f32) -> [[(f32, f32); 7]; 3] {
+    let p = |u, v| map_letter(left, top, w, h, u, v);
+    [
+        [
+            p(0.24, 0.08),
+            p(0.24, 0.22),
+            p(0.24, 0.36),
+            p(0.24, 0.50),
+            p(0.24, 0.64),
+            p(0.24, 0.78),
+            p(0.24, 0.92),
+        ],
+        [
+            p(0.24, 0.10),
+            p(0.52, 0.08),
+            p(0.76, 0.16),
+            p(0.82, 0.30),
+            p(0.72, 0.44),
+            p(0.46, 0.52),
+            p(0.24, 0.52),
+        ],
+        [
+            p(0.46, 0.50),
+            p(0.52, 0.57),
+            p(0.58, 0.64),
+            p(0.64, 0.71),
+            p(0.70, 0.78),
+            p(0.76, 0.85),
+            p(0.84, 0.92),
+        ],
+    ]
+}
+
+fn letter_s_stroke(left: f32, top: f32, w: f32, h: f32) -> [(f32, f32); 13] {
+    let p = |u, v| map_letter(left, top, w, h, u, v);
+    [
+        p(0.80, 0.24),
+        p(0.66, 0.10),
+        p(0.42, 0.08),
+        p(0.22, 0.18),
+        p(0.18, 0.34),
+        p(0.32, 0.46),
+        p(0.52, 0.50),
+        p(0.72, 0.56),
+        p(0.84, 0.68),
+        p(0.80, 0.82),
+        p(0.60, 0.92),
+        p(0.36, 0.92),
+        p(0.18, 0.78),
+    ]
 }
 
 fn letter_b(x: f32, y: f32, left: f32, top: f32, w: f32, h: f32) -> f32 {
-    let t = w * 0.22;
-    let stem_d = rounded_rect(
-        x,
-        y,
-        left + t * 0.55,
-        top + h * 0.5,
-        t * 0.55,
-        h * 0.5,
-        t * 0.25,
-    );
-    let bowl = |cy: f32, hh: f32| {
-        let outer = rounded_rect(x, y, left + w * 0.52, cy, w * 0.46, hh, hh * 0.85);
-        let inner = rounded_rect(x, y, left + w * 0.50, cy, w * 0.22, hh * 0.42, hh * 0.35);
-        outer.max(-inner)
-    };
-    stem_d
-        .min(bowl(top + h * 0.28, h * 0.26))
-        .min(bowl(top + h * 0.72, h * 0.26))
+    let half = letter_half(h);
+    letter_b_strokes(left, top, w, h)
+        .iter()
+        .map(|stroke| stroke_polyline(x, y, stroke, half))
+        .fold(f32::INFINITY, f32::min)
 }
 
 fn letter_r(x: f32, y: f32, left: f32, top: f32, w: f32, h: f32) -> f32 {
-    let t = w * 0.22;
-    let stem_d = rounded_rect(
-        x,
-        y,
-        left + t * 0.55,
-        top + h * 0.5,
-        t * 0.55,
-        h * 0.5,
-        t * 0.25,
-    );
-    let bowl_outer = rounded_rect(
-        x,
-        y,
-        left + w * 0.50,
-        top + h * 0.30,
-        w * 0.46,
-        h * 0.28,
-        h * 0.22,
-    );
-    let bowl_inner = rounded_rect(
-        x,
-        y,
-        left + w * 0.48,
-        top + h * 0.30,
-        w * 0.20,
-        h * 0.12,
-        h * 0.10,
-    );
-    let leg = stem(
-        x,
-        y,
-        left + w * 0.42,
-        top + h * 0.52,
-        left + w * 0.92,
-        top + h * 0.98,
-        t * 0.95,
-    );
-    stem_d.min(bowl_outer.max(-bowl_inner)).min(leg)
+    let half = letter_half(h);
+    letter_r_strokes(left, top, w, h)
+        .iter()
+        .map(|stroke| stroke_polyline(x, y, stroke, half))
+        .fold(f32::INFINITY, f32::min)
 }
 
 fn letter_s(x: f32, y: f32, left: f32, top: f32, w: f32, h: f32) -> f32 {
-    let t = h * 0.16;
-    let top_bar = rounded_rect(
-        x,
-        y,
-        left + w * 0.50,
-        top + t * 0.7,
-        w * 0.46,
-        t * 0.55,
-        t * 0.4,
-    );
-    let mid_bar = rounded_rect(
-        x,
-        y,
-        left + w * 0.50,
-        top + h * 0.50,
-        w * 0.40,
-        t * 0.50,
-        t * 0.4,
-    );
-    let bot_bar = rounded_rect(
-        x,
-        y,
-        left + w * 0.50,
-        top + h - t * 0.7,
-        w * 0.46,
-        t * 0.55,
-        t * 0.4,
-    );
-    let upper = rounded_rect(
-        x,
-        y,
-        left + w * 0.28,
-        top + h * 0.28,
-        t * 0.55,
-        h * 0.22,
-        t * 0.35,
-    );
-    let lower = rounded_rect(
-        x,
-        y,
-        left + w * 0.72,
-        top + h * 0.72,
-        t * 0.55,
-        h * 0.22,
-        t * 0.35,
-    );
-    top_bar.min(mid_bar).min(bot_bar).min(upper).min(lower)
+    stroke_polyline(x, y, &letter_s_stroke(left, top, w, h), letter_half(h))
 }
 
 fn bars(x: f32, y: f32, left: f32, bottom: f32, width: f32, height: f32) -> [(f32, [f32; 3]); 3] {
@@ -223,19 +234,19 @@ pub fn rgba(size: u32) -> Vec<u8> {
                 paint(
                     &mut color,
                     CREAM,
-                    letter_b(x, y, 0.16, 0.80, 0.18, 0.14),
+                    letter_b(x, y, 0.14, 0.785, 0.20, 0.155),
                     px,
                 );
                 paint(
                     &mut color,
                     CREAM,
-                    letter_r(x, y, 0.40, 0.80, 0.18, 0.14),
+                    letter_r(x, y, 0.40, 0.785, 0.20, 0.155),
                     px,
                 );
                 paint(
                     &mut color,
                     CREAM,
-                    letter_s(x, y, 0.64, 0.80, 0.18, 0.14),
+                    letter_s(x, y, 0.66, 0.785, 0.20, 0.155),
                     px,
                 );
             }
@@ -321,7 +332,7 @@ pub fn svg() -> String {
   <rect x="72" y="96" width="28" height="40" rx="6" fill="{teal}"/>
   <rect x="114" y="72" width="28" height="64" rx="6" fill="{gold}"/>
   <rect x="156" y="52" width="28" height="84" rx="6" fill="{coral}"/>
-  <text x="128" y="232" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="36" font-weight="700" fill="{cream}">BRS</text>
+  {letters}
 </svg>
 "##,
         bg_top = hex(BG_TOP),
@@ -331,7 +342,40 @@ pub fn svg() -> String {
         teal = hex(TEAL),
         gold = hex(GOLD),
         coral = hex(CORAL),
+        letters = svg_letters(&hex(CREAM)),
     )
+}
+
+#[cfg(test)]
+fn svg_path(pts: &[(f32, f32)]) -> String {
+    let mut d = format!("M {:.1} {:.1}", pts[0].0 * 256.0, pts[0].1 * 256.0);
+    for pt in &pts[1..] {
+        d.push_str(&format!(" L {:.1} {:.1}", pt.0 * 256.0, pt.1 * 256.0));
+    }
+    d
+}
+
+#[cfg(test)]
+fn svg_letters(cream: &str) -> String {
+    let half = letter_half(0.155) * 256.0 * 2.0;
+    let mut out = String::new();
+    for stroke in letter_b_strokes(0.14, 0.785, 0.20, 0.155) {
+        out.push_str(&format!(
+            "  <path d=\"{}\" fill=\"none\" stroke=\"{cream}\" stroke-width=\"{half:.1}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n",
+            svg_path(&stroke)
+        ));
+    }
+    for stroke in letter_r_strokes(0.40, 0.785, 0.20, 0.155) {
+        out.push_str(&format!(
+            "  <path d=\"{}\" fill=\"none\" stroke=\"{cream}\" stroke-width=\"{half:.1}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n",
+            svg_path(&stroke)
+        ));
+    }
+    out.push_str(&format!(
+        "  <path d=\"{}\" fill=\"none\" stroke=\"{cream}\" stroke-width=\"{half:.1}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n",
+        svg_path(&letter_s_stroke(0.66, 0.785, 0.20, 0.155))
+    ));
+    out
 }
 
 #[cfg(test)]
