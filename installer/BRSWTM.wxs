@@ -22,8 +22,8 @@
 
     <Icon Id="BRSWTM.ico" SourceFile="assets\brswtm.ico" />
     <Property Id="ARPPRODUCTICON" Value="BRSWTM.ico" />
-    <Property Id="ARPURLINFOABOUT" Value="" />
-    <Property Id="ARPHELPLINK" Value="" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/drbrunors/BRS-WTM" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/drbrunors/BRS-WTM/issues" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="BRS WTM">
