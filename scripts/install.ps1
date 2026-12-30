@@ -46,8 +46,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-# Stable repository identity: follows the existing project through transfers.
-$RepositoryId = 1425760656
+# Identidade do repositório de releases do BRS WTM.
+$RepositoryId = 1518372546
 $Asset = 'brswtm-x86_64-pc-windows-msvc.zip'
 $Binaries = 'brswtm.exe', 'brs.exe', 'brswtm-service.exe'
 $ServiceName = 'BRSWTM'

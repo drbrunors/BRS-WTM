@@ -2,6 +2,10 @@
   <img src="assets/logo.svg" width="112" height="112" alt="BRS WTM">
 </p>
 
+<p align="center">
+  <img src="assets/brswtm-256.png" width="128" height="128" alt="Ícone do BRS WTM">
+</p>
+
 <h1 align="center">BRS WTM</h1>
 
 <p align="center"><b>Gerenciador de tarefas e ferramentas de suporte para PCs Windows de loja.</b></p>
@@ -45,7 +49,7 @@ O instalador `BRSWTM-0.1.0-x64.msi` coloca o aplicativo e o serviço em `Program
 
 ### ZIP
 
-Extraia o arquivo `brswtm-x86_64-pc-windows-msvc.zip` e abra `brswtm.exe`. O serviço pode ser instalado depois com `brswtm-service.exe install`, em uma pasta que só administradores possam alterar.
+Extraia o arquivo `brswtm-x86_64-pc-windows-msvc.zip` e abra `brswtm.exe`. No Windows ARM64, use `brswtm-aarch64-pc-windows-msvc.zip`. O serviço pode ser instalado depois com `brswtm-service.exe install`, em uma pasta que só administradores possam alterar.
 
 ## Uso da interface
 

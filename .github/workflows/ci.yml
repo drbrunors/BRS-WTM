@@ -79,6 +79,7 @@ jobs:
           Copy-Item target/release/brswtm.exe, target/release/brs.exe, target/release/brswtm-service.exe $stage
           Copy-Item target/release/hardware $stage -Recurse
           Copy-Item README.md, LICENSE, CHANGELOG.md $stage
+          Copy-Item assets/logo.svg, assets/brswtm.ico $stage
           Compress-Archive -Path "$stage/*" -DestinationPath dist/brswtm-x86_64-pc-windows-msvc.zip -Force
 
       - name: MSI

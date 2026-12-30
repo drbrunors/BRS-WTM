@@ -45,5 +45,10 @@ foreach ($name in 'LICENSE.TXT', 'THIRD-PARTY-NOTICES.TXT') {
     elseif (-not $FrameworkDependent) { throw "Required runtime license notice missing: $file" }
 }
 $notices | Set-Content -LiteralPath (Join-Path $output 'PROVIDER-NOTICES.txt') -Encoding utf8
-& (Join-Path $output 'brswtm-hardware.exe') --self-test
-if ($LASTEXITCODE -ne 0) { throw 'Hardware provider self-test failed.' }
+$hostRid = if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'Arm64') { 'win-arm64' } else { 'win-x64' }
+if ($RuntimeIdentifier -eq $hostRid) {
+    & (Join-Path $output 'brswtm-hardware.exe') --self-test
+    if ($LASTEXITCODE -ne 0) { throw 'Hardware provider self-test failed.' }
+} else {
+    Write-Output "Skipping hardware self-test for cross-built $RuntimeIdentifier provider."
+}

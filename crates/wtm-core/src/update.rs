@@ -539,37 +539,38 @@ mod tests {
     use std::net::TcpListener;
 
     #[test]
-    fn repository_transfer_keeps_discovery_and_asset_pairs_on_the_same_identity() {
-        for repository in ["example/brs-wtm", "example/brs-wtm-next"] {
-            let base = format!("https://github.com/{repository}/releases");
-            let installer = format!("{base}/download/v0.28.0/BRSWTM-0.28.0{INSTALLER_SUFFIX}");
-            let json = serde_json::json!({
-                "tag_name": "v0.28.0", "html_url": format!("{base}/tag/v0.28.0"),
-                "assets": [
-                    {"name":format!("BRSWTM-0.28.0{INSTALLER_SUFFIX}"),"browser_download_url":installer},
-                    {"name":format!("BRSWTM-0.28.0{INSTALLER_SUFFIX}.sha256"),"browser_download_url":format!("{installer}.sha256")}
-                ]
-            });
-            let release = latest_with(|url| {
-                assert_eq!(
-                    url, "https://api.github.com/repositories/1425760656/releases/latest",
-                    "discovery must survive an owner/name change without trusting a reused old name"
-                );
-                Ok(serde_json::to_vec(&json).unwrap())
-            })
-            .unwrap();
-            assert_eq!(release.version, (0, 28, 0));
-            assert_eq!(release.page, format!("{base}/tag/v0.28.0"));
-            assert_eq!(
-                release.msi,
-                Some((installer.clone(), format!("{installer}.sha256")))
-            );
-        }
+    fn discovery_stays_off_while_the_release_repository_is_unset() {
+        assert!(crate::project::UPDATE_API.is_empty());
+        assert_eq!(crate::project::REPOSITORY_ID, 0);
         assert_eq!(
-            latest_with(|_| Err("repository unavailable".into())).unwrap_err(),
+            latest_with(|url| {
+                assert!(url.is_empty(), "update discovery must stay disabled");
+                Err("repository unavailable".into())
+            })
+            .unwrap_err(),
             "repository unavailable"
         );
         assert!(latest_with(|_| Ok(b"not JSON".to_vec())).is_err());
+    }
+
+    #[test]
+    fn release_page_and_installer_pair_follow_the_published_assets() {
+        let base = "https://github.com/example/brs-wtm/releases";
+        let installer = format!("{base}/download/v0.28.0/BRSWTM-0.28.0{INSTALLER_SUFFIX}");
+        let json = serde_json::json!({
+            "tag_name": "v0.28.0", "html_url": format!("{base}/tag/v0.28.0"),
+            "assets": [
+                {"name":format!("BRSWTM-0.28.0{INSTALLER_SUFFIX}"),"browser_download_url":installer},
+                {"name":format!("BRSWTM-0.28.0{INSTALLER_SUFFIX}.sha256"),"browser_download_url":format!("{installer}.sha256")}
+            ]
+        });
+        let release = parse_release(&serde_json::to_vec(&json).unwrap()).unwrap();
+        assert_eq!(release.version, (0, 28, 0));
+        assert_eq!(release.page, format!("{base}/tag/v0.28.0"));
+        assert_eq!(
+            release.msi,
+            Some((installer.clone(), format!("{installer}.sha256")))
+        );
     }
 
     #[test]

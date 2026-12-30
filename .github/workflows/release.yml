@@ -9,11 +9,10 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  ASSET: brswtm-x86_64-pc-windows-msvc.zip
   TAG: ${{ github.ref_name }}
 
 jobs:
-  build:
+  windows-x64:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
@@ -24,6 +23,8 @@ jobs:
 
       - name: Toolchain
         run: rustup show
+
+      - uses: Swatinem/rust-cache@v2
 
       - name: Format
         run: cargo fmt --all -- --check
@@ -45,26 +46,108 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
+          $version = $env:TAG.TrimStart('v')
+          $zip = "brswtm-x86_64-pc-windows-msvc.zip"
           $stage = New-Item -ItemType Directory -Path dist/brswtm -Force
           Copy-Item target/release/brswtm.exe, target/release/brs.exe, target/release/brswtm-service.exe $stage
           Copy-Item target/release/hardware $stage -Recurse
           Copy-Item README.md, LICENSE, CHANGELOG.md $stage
-          Compress-Archive -Path "$stage/*" -DestinationPath "dist/$env:ASSET" -Force
-          $hash = (Get-FileHash -Algorithm SHA256 "dist/$env:ASSET").Hash.ToLowerInvariant()
-          Set-Content -Path "dist/$env:ASSET.sha256" -Value "$hash  $env:ASSET" -NoNewline
+          Copy-Item assets/logo.svg, assets/brswtm.ico $stage
+          Compress-Archive -Path "$stage/*" -DestinationPath "dist/$zip" -Force
+          $hash = (Get-FileHash -Algorithm SHA256 "dist/$zip").Hash.ToLowerInvariant()
+          Set-Content -Path "dist/$zip.sha256" -Value "$hash  $zip" -NoNewline
 
           dotnet tool restore
           dotnet wix extension add WixToolset.Util.wixext/5.0.2
-          $version = $env:TAG.TrimStart('v')
           $msi = "BRSWTM-$version-x64.msi"
           dotnet wix build installer/BRSWTM.wxs -ext WixToolset.Util.wixext -arch x64 -d Version=$version -d BinDir=target/release -o "dist/$msi"
           if ($LASTEXITCODE -ne 0) { exit 1 }
           $msiHash = (Get-FileHash -Algorithm SHA256 "dist/$msi").Hash.ToLowerInvariant()
           Set-Content -Path "dist/$msi.sha256" -Value "$msiHash  $msi" -NoNewline
 
+          scripts/ci/release-notes.ps1 -Tag $env:TAG -OutFile dist/RELEASE_NOTES.md
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: release-x64
+          path: |
+            dist/brswtm-x86_64-pc-windows-msvc.zip
+            dist/brswtm-x86_64-pc-windows-msvc.zip.sha256
+            dist/BRSWTM-*.msi
+            dist/BRSWTM-*.msi.sha256
+            dist/RELEASE_NOTES.md
+          if-no-files-found: error
+
+  windows-arm64:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Toolchain
+        run: |
+          rustup show
+          rustup target add aarch64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --locked --release --workspace --target aarch64-pc-windows-msvc
+
+      - name: Hardware provider
+        shell: pwsh
+        run: scripts/build-hardware.ps1 -RuntimeIdentifier win-arm64 -OutputDir target/aarch64-pc-windows-msvc/release/hardware
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $zip = "brswtm-aarch64-pc-windows-msvc.zip"
+          $bin = "target/aarch64-pc-windows-msvc/release"
+          $stage = New-Item -ItemType Directory -Path dist/brswtm-arm64 -Force
+          Copy-Item "$bin/brswtm.exe", "$bin/brs.exe", "$bin/brswtm-service.exe" $stage
+          Copy-Item "$bin/hardware" $stage -Recurse
+          Copy-Item README.md, LICENSE, CHANGELOG.md $stage
+          Copy-Item assets/logo.svg, assets/brswtm.ico $stage
+          Compress-Archive -Path "$stage/*" -DestinationPath "dist/$zip" -Force
+          $hash = (Get-FileHash -Algorithm SHA256 "dist/$zip").Hash.ToLowerInvariant()
+          Set-Content -Path "dist/$zip.sha256" -Value "$hash  $zip" -NoNewline
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: release-arm64
+          path: |
+            dist/brswtm-aarch64-pc-windows-msvc.zip
+            dist/brswtm-aarch64-pc-windows-msvc.zip.sha256
+          if-no-files-found: error
+
+  publish:
+    runs-on: windows-latest
+    needs: [windows-x64, windows-arm64]
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          path: artifacts
+          merge-multiple: true
+
       - name: Publish
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create $env:TAG dist/$env:ASSET dist/$env:ASSET.sha256 dist/BRSWTM-*.msi dist/BRSWTM-*.msi.sha256 --title "BRS WTM $env:TAG" --notes-file CHANGELOG.md
+          $version = $env:TAG.TrimStart('v')
+          $required = @(
+            "BRSWTM-$version-x64.msi",
+            "BRSWTM-$version-x64.msi.sha256",
+            "brswtm-x86_64-pc-windows-msvc.zip",
+            "brswtm-x86_64-pc-windows-msvc.zip.sha256",
+            "brswtm-aarch64-pc-windows-msvc.zip",
+            "brswtm-aarch64-pc-windows-msvc.zip.sha256",
+            "RELEASE_NOTES.md"
+          )
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          foreach ($name in $required) {
+            $found = Get-ChildItem -Path artifacts -Recurse -File -Filter $name | Select-Object -First 1
+            if (-not $found) { throw "Missing release asset $name" }
+            Copy-Item -LiteralPath $found.FullName -Destination (Join-Path dist $name) -Force
+          }
+          $assets = $required | Where-Object { $_ -ne 'RELEASE_NOTES.md' } | ForEach-Object { Join-Path dist $_ }
+          gh release create $env:TAG @assets --title "BRS WTM $env:TAG" --notes-file dist/RELEASE_NOTES.md

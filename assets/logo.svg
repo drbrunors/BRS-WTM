@@ -1,18 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="BRS WTM">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#2b2e47"/>
-      <stop offset="1" stop-color="#171a2b"/>
-    </linearGradient>
-    <linearGradient id="lit" x1="0" y1="1" x2="1" y2="0">
-      <stop offset="0" stop-color="#4fc778"/>
-      <stop offset="1" stop-color="#de783d"/>
+      <stop offset="0" stop-color="#0e4f6c"/>
+      <stop offset="1" stop-color="#083246"/>
     </linearGradient>
   </defs>
   <rect width="256" height="256" rx="56" fill="url(#bg)"/>
-  <path d="M 180.6 92.5 A 76.8 76.8 0 0 1 194.5 186.9" fill="none" stroke="#4d526b" stroke-width="21.8" stroke-linecap="round"/>
-  <path d="M 61.5 186.9 A 76.8 76.8 0 0 1 180.6 92.5" fill="none" stroke="url(#lit)" stroke-width="21.8" stroke-linecap="round"/>
-  <line x1="128.0" y1="148.5" x2="177.6" y2="95.7" stroke="#f7f7fa" stroke-width="14" stroke-linecap="round"/>
-  <circle cx="128.0" cy="148.5" r="19" fill="#f7f7fa"/>
-  <circle cx="128.0" cy="148.5" r="7" fill="#171a2b"/>
+  <rect x="36" y="36" width="184" height="132" rx="16" fill="#f4efe4"/>
+  <rect x="50" y="48" width="156" height="104" rx="10" fill="#062532"/>
+  <rect x="118" y="168" width="20" height="16" rx="3" fill="#f4efe4"/>
+  <rect x="86" y="184" width="84" height="10" rx="4" fill="#f4efe4"/>
+  <rect x="72" y="96" width="28" height="40" rx="6" fill="#2bb3a8"/>
+  <rect x="114" y="72" width="28" height="64" rx="6" fill="#e0a106"/>
+  <rect x="156" y="52" width="28" height="84" rx="6" fill="#e25b45"/>
+  <text x="128" y="232" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="36" font-weight="700" fill="#f4efe4">BRS</text>
 </svg>

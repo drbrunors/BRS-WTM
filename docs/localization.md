@@ -14,4 +14,4 @@ O inglês é o texto de origem no código. `crates/wtm-gui/locales/pt-BR.json` �
 
 Uma chave nova precisa entrar no catálogo `pt-BR.json`. `cargo test --workspace` verifica o catálogo, os campos numerados e as duas línguas.
 
-O ícone do produto é gerado por `logo.rs` e versionado em `assets/brswtm.ico`.
+O ícone do produto é gerado por `logo.rs` e versionado em `assets/brswtm.ico`, `assets/logo.svg` e nos PNGs `assets/brswtm-*.png`.
