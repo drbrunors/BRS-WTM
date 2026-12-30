@@ -662,6 +662,10 @@ pub enum UiCommand {
     CheckUpdate,
     /// Download, verify and install this release, then restart.
     InstallUpdate(wtm_core::update::Release),
+    /// Install a download the user confirmed after seeing its SHA-256.
+    ConfirmInstallUpdate,
+    /// Drop a downloaded update the user declined to install.
+    CancelPendingUpdate,
 }
 
 impl UiCommand {
@@ -685,6 +689,12 @@ pub enum UpdateState {
     Available(wtm_core::update::Release),
     /// Downloading and verifying, then the installer takes over.
     Installing(wtm_core::update::Release),
+    /// Unsigned builds wait here until the user confirms the SHA-256.
+    ConfirmInstall {
+        release: wtm_core::update::Release,
+        path: std::path::PathBuf,
+        sha256: [u8; 32],
+    },
     Failed(String),
 }
 
@@ -1872,7 +1882,10 @@ impl Worker {
                 let (data, ctx, updater) = (self.data.clone(), self.ctx.clone(), self.updater);
                 {
                     let mut d = data.lock().unwrap_or_else(PoisonError::into_inner);
-                    if matches!(d.update, UpdateState::Installing(_)) {
+                    if matches!(
+                        d.update,
+                        UpdateState::Installing(_) | UpdateState::ConfirmInstall { .. }
+                    ) {
                         return;
                     }
                     d.update_generation = d.update_generation.wrapping_add(1);
@@ -1880,21 +1893,68 @@ impl Worker {
                 }
                 std::thread::spawn(move || {
                     let dir = std::env::temp_dir().join("BRSWTM-update");
-                    let result = catch_unwind(AssertUnwindSafe(|| {
-                        (updater.download)(&release, &dir).and_then(|msi| {
-                            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-                            (updater.install)(&msi, &exe, release.version)
-                        })
-                    }))
-                    .unwrap_or_else(|_| Err("the update failed unexpectedly".into()));
-                    match result {
-                        // The installer replaces our files and starts us again.
-                        Ok(()) => crate::tray::request_exit(&ctx),
+                    let downloaded =
+                        catch_unwind(AssertUnwindSafe(|| (updater.download)(&release, &dir)))
+                            .unwrap_or_else(|_| Err("the update failed unexpectedly".into()));
+                    match downloaded {
+                        Ok(msi) => {
+                            let unsigned = std::env::current_exe()
+                                .map(|exe| {
+                                    matches!(
+                                        wtm_core::update::publisher(&exe),
+                                        wtm_core::update::Publisher::Unsigned
+                                            | wtm_core::update::Publisher::Unusable(_)
+                                    )
+                                })
+                                .unwrap_or(true);
+                            if unsigned {
+                                set_update(
+                                    &data,
+                                    UpdateState::ConfirmInstall {
+                                        release,
+                                        path: msi.path,
+                                        sha256: msi.sha256,
+                                    },
+                                );
+                                ctx.request_repaint();
+                            } else {
+                                finish_install(updater, &data, &ctx, &release, msi);
+                            }
+                        }
                         Err(e) => {
                             set_update(&data, UpdateState::Failed(e));
                             ctx.request_repaint();
                         }
                     }
+                });
+            }
+            UiCommand::CancelPendingUpdate => {
+                let mut d = self.data.lock().unwrap_or_else(PoisonError::into_inner);
+                if let UpdateState::ConfirmInstall { release, path, .. } = &d.update {
+                    let _ = std::fs::remove_file(path);
+                    d.update = UpdateState::Available(release.clone());
+                }
+            }
+            UiCommand::ConfirmInstallUpdate => {
+                let (data, ctx, updater) = (self.data.clone(), self.ctx.clone(), self.updater);
+                let pending = {
+                    let d = data.lock().unwrap_or_else(PoisonError::into_inner);
+                    match &d.update {
+                        UpdateState::ConfirmInstall {
+                            release,
+                            path,
+                            sha256,
+                        } => Some((release.clone(), path.clone(), *sha256)),
+                        _ => None,
+                    }
+                };
+                let Some((release, path, sha256)) = pending else {
+                    return;
+                };
+                set_update(&data, UpdateState::Installing(release.clone()));
+                std::thread::spawn(move || {
+                    let msi = wtm_core::update::Download { path, sha256 };
+                    finish_install(updater, &data, &ctx, &release, msi);
                 });
             }
             UiCommand::CloseAlert(started, quiet) => {
@@ -2919,6 +2979,27 @@ fn measured_at(now: Instant, unix_now: u64, taken_at_ms: u64) -> Instant {
         .unwrap_or(now)
 }
 
+fn finish_install(
+    updater: Updater,
+    data: &Mutex<Data>,
+    ctx: &egui::Context,
+    release: &wtm_core::update::Release,
+    msi: wtm_core::update::Download,
+) {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        (updater.install)(&msi, &exe, release.version)
+    }))
+    .unwrap_or_else(|_| Err("the update failed unexpectedly".into()));
+    match result {
+        Ok(()) => crate::tray::request_exit(ctx),
+        Err(e) => {
+            set_update(data, UpdateState::Failed(e));
+            ctx.request_repaint();
+        }
+    }
+}
+
 fn set_update(data: &Mutex<Data>, state: UpdateState) {
     data.lock().unwrap_or_else(PoisonError::into_inner).update = state;
 }
@@ -2927,7 +3008,7 @@ fn set_update(data: &Mutex<Data>, state: UpdateState) {
 fn updating(data: &Mutex<Data>) -> bool {
     matches!(
         data.lock().unwrap_or_else(PoisonError::into_inner).update,
-        UpdateState::Checking | UpdateState::Installing(_)
+        UpdateState::Checking | UpdateState::Installing(_) | UpdateState::ConfirmInstall { .. }
     )
 }
 
@@ -4309,7 +4390,12 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             let s = w.data().update.clone();
-            if !matches!(s, UpdateState::Checking | UpdateState::Installing(_)) {
+            if !matches!(
+                s,
+                UpdateState::Checking
+                    | UpdateState::Installing(_)
+                    | UpdateState::ConfirmInstall { .. }
+            ) {
                 return s;
             }
             assert!(Instant::now() < deadline, "update never settled");
@@ -4438,6 +4524,13 @@ mod tests {
             Ok(())
         };
         w.handle(UiCommand::InstallUpdate(release(99)));
+        match settled(&w) {
+            UpdateState::ConfirmInstall { sha256, .. } => {
+                assert_eq!(sha256, [7; 32]);
+            }
+            other => panic!("unsigned builds wait for confirmation, got {other:?}"),
+        }
+        w.handle(UiCommand::ConfirmInstallUpdate);
         let deadline = Instant::now() + Duration::from_secs(5);
         while !crate::tray::exit_requested(&ctx) {
             assert!(Instant::now() < deadline, "did not exit for the installer");

@@ -295,7 +295,7 @@ pub fn default_categories() -> Vec<CleanupCategory> {
         "logs",
         "Windows maintenance logs",
         "CBS, DISM and Windows Update servicing logs older than 24 hours.",
-        true,
+        false,
         day,
         vec![
             CleanupTarget::Dir(windir.join(r"Logs\CBS")),
@@ -317,7 +317,7 @@ pub fn default_categories() -> Vec<CleanupCategory> {
         "shader",
         "Graphics shader caches",
         "DirectX and NVIDIA compiled shader caches (rebuilt automatically when needed).",
-        true,
+        false,
         None,
         shader_targets,
     );
@@ -340,7 +340,7 @@ pub fn default_categories() -> Vec<CleanupCategory> {
         "thumbs",
         "Thumbnail & icon cache",
         "Explorer thumbnail and icon database files. Files currently in use are skipped.",
-        true,
+        false,
         None,
         thumb_targets,
     );
@@ -372,7 +372,7 @@ pub fn default_categories() -> Vec<CleanupCategory> {
         "browser",
         "Browser caches",
         "Chrome, Edge, Brave, Vivaldi and Firefox caches. History, passwords and sessions are kept.",
-        true,
+        false,
         None,
         browser_targets,
     );

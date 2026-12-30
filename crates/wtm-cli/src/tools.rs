@@ -56,21 +56,30 @@ pub enum ToolsCommand {
         #[arg(long)]
         yes: bool,
     },
-    /// Restart the print spooler and clear the queue
+    /// Restart the print spooler, optionally clearing the queue
     Spooler {
         #[arg(long)]
         yes: bool,
+        /// Delete queued print jobs after stopping the spooler
+        #[arg(long)]
+        clear: bool,
     },
     /// Create a system restore point
     RestorePoint {
         #[arg(long)]
         yes: bool,
     },
-    /// Check a volume; schedules a repair at reboot when Windows asks
+    /// Check a volume; --fix runs chkdsk /F
     Chkdsk {
         drive: String,
         #[arg(long)]
         yes: bool,
+        /// Repair the volume with chkdsk /F
+        #[arg(long)]
+        fix: bool,
+        /// Required with --fix on the system volume: the check runs at reboot
+        #[arg(long)]
+        reboot_ok: bool,
     },
 }
 
@@ -132,28 +141,57 @@ pub fn run(cmd: ToolsCommand) -> ExitCode {
                 ToolAction::CleanScan
             },
             yes || !apply,
+            false,
         ),
-        ToolsCommand::FlushDns { yes } => run_action(ToolAction::FlushDns, yes),
-        ToolsCommand::RenewIp { yes } => run_action(ToolAction::RenewIp, yes),
-        ToolsCommand::NetReset { yes } => run_action(ToolAction::NetworkReset, yes),
-        ToolsCommand::Sfc { yes } => run_action(ToolAction::Sfc, yes),
-        ToolsCommand::Dism { yes } => run_action(ToolAction::Dism, yes),
-        ToolsCommand::WuRepair { yes } => run_action(ToolAction::WindowsUpdateRepair, yes),
-        ToolsCommand::Spooler { yes } => run_action(ToolAction::SpoolerReset, yes),
-        ToolsCommand::RestorePoint { yes } => run_action(ToolAction::RestorePoint, yes),
-        ToolsCommand::Chkdsk { drive, yes } => run_action(ToolAction::CheckDisk { drive }, yes),
+        ToolsCommand::FlushDns { yes } => run_action(ToolAction::FlushDns, yes, false),
+        ToolsCommand::RenewIp { yes } => run_action(ToolAction::RenewIp, yes, false),
+        ToolsCommand::NetReset { yes } => run_action(ToolAction::NetworkReset, yes, false),
+        ToolsCommand::Sfc { yes } => run_action(ToolAction::Sfc, yes, false),
+        ToolsCommand::Dism { yes } => run_action(ToolAction::Dism, yes, false),
+        ToolsCommand::WuRepair { yes } => run_action(ToolAction::WindowsUpdateRepair, yes, false),
+        ToolsCommand::Spooler { yes, clear } => run_action(
+            if clear {
+                ToolAction::SpoolerReset
+            } else {
+                ToolAction::SpoolerRestart
+            },
+            yes,
+            false,
+        ),
+        ToolsCommand::RestorePoint { yes } => run_action(ToolAction::RestorePoint, yes, false),
+        ToolsCommand::Chkdsk {
+            drive,
+            yes,
+            fix,
+            reboot_ok,
+        } => {
+            let action = if fix {
+                ToolAction::CheckDiskRepair { drive }
+            } else {
+                ToolAction::CheckDisk { drive }
+            };
+            run_action(action, yes, reboot_ok)
+        }
     }
 }
 
-fn run_action(action: ToolAction, yes: bool) -> ExitCode {
+fn run_action(action: ToolAction, yes: bool, extra: bool) -> ExitCode {
     if action.needs_confirm() && !yes {
+        eprintln!("{}", action.confirm_detail());
         eprintln!(
             "This action changes the system. Re-run with --yes after reviewing: {}",
             action.label()
         );
         return ExitCode::FAILURE;
     }
-    match sys_tools::run_tool(action, true, |progress| {
+    if action.needs_extra_confirm() && !extra {
+        eprintln!("{}", action.confirm_detail());
+        eprintln!(
+            "chkdsk /F on the system volume requires a reboot. Re-run with --yes --fix --reboot-ok."
+        );
+        return ExitCode::FAILURE;
+    }
+    match sys_tools::run_tool_with(action, true, extra, None, |progress| {
         if let Some(p) = progress.percent {
             eprintln!("[{p:.0}%] {}", progress.line);
         } else if !progress.line.is_empty() {

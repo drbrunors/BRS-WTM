@@ -1,7 +1,7 @@
 //! Named-pipe server: answers read-only requests from shared state and
 //! forwards control requests (admin only) to the engine thread.
 
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Condvar, Mutex, PoisonError, RwLock};
@@ -14,8 +14,8 @@ use tracing::{debug, warn};
 use wtm_core::Snapshot;
 use wtm_core::control::{self, ProcessRef};
 use wtm_ipc::{
-    Command, Outcome, PIPE_SDDL, PROTOCOL_VERSION, Request, Response, Status, read_frame_with,
-    write_frame_with,
+    Command, HELLO_READ_TIMEOUT, IDLE_READ_TIMEOUT, Outcome, PIPE_SDDL, PROTOCOL_VERSION, Request,
+    Response, Status, read_frame_with, write_frame_with,
 };
 #[cfg(test)]
 use wtm_ipc::{read_frame, write_frame};
@@ -374,11 +374,65 @@ fn send_locked<T: Serialize>(
     res
 }
 
-fn serve(mut conn: PipeConnection, shared: &Shared, engine: &Sender<EngineMsg>) -> io::Result<()> {
+/// Applies a read deadline to a pipe: silent clients are disconnected so
+/// they free their [`MAX_CLIENTS`] slot.
+struct TimedConn<'a> {
+    conn: &'a mut PipeConnection,
+    deadline: std::time::Instant,
+}
+
+impl Read for TimedConn<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let left = self
+            .deadline
+            .saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "pipe read timed out",
+            ));
+        }
+        self.conn.wait_readable(left)?;
+        self.conn.read(buf)
+    }
+}
+
+impl Write for TimedConn<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.conn.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.conn.flush()
+    }
+}
+
+fn serve(conn: PipeConnection, shared: &Shared, engine: &Sender<EngineMsg>) -> io::Result<()> {
+    serve_with_timeouts(conn, shared, engine, HELLO_READ_TIMEOUT, IDLE_READ_TIMEOUT)
+}
+
+fn serve_with_timeouts(
+    mut conn: PipeConnection,
+    shared: &Shared,
+    engine: &Sender<EngineMsg>,
+    hello_timeout: Duration,
+    idle_timeout: Duration,
+) -> io::Result<()> {
     let mut read_buf = Vec::new();
     let mut write_buf = Vec::new();
     let mut encode_buf = Vec::new();
-    let Request::Hello { version } = read_frame_with(&mut conn, &mut read_buf)? else {
+    let hello = {
+        let mut timed = TimedConn {
+            conn: &mut conn,
+            deadline: std::time::Instant::now() + hello_timeout,
+        };
+        read_frame_with(&mut timed, &mut read_buf)
+    };
+    let Request::Hello { version } = (match hello {
+        Ok(r) => r,
+        Err(e) if e.kind() == io::ErrorKind::TimedOut => return Ok(()),
+        Err(e) => return Err(e),
+    }) else {
         return write_frame_with(
             &mut conn,
             &Response::Error("expected Hello".into()),
@@ -399,13 +453,20 @@ fn serve(mut conn: PipeConnection, shared: &Shared, engine: &Sender<EngineMsg>) 
     }
 
     loop {
-        let request: Request = match read_frame_with(&mut conn, &mut read_buf) {
-            Ok(r) => {
-                trim_buf(&mut read_buf);
-                r
+        let request: Request = {
+            let mut timed = TimedConn {
+                conn: &mut conn,
+                deadline: std::time::Instant::now() + idle_timeout,
+            };
+            match read_frame_with(&mut timed, &mut read_buf) {
+                Ok(r) => {
+                    trim_buf(&mut read_buf);
+                    r
+                }
+                Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(()),
+                Err(e) if e.kind() == io::ErrorKind::TimedOut => return Ok(()),
+                Err(e) => return Err(e),
             }
-            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(()),
-            Err(e) => return Err(e),
         };
         let response = match request {
             Request::Hello { .. } => Response::Error("already connected".into()),
@@ -1320,5 +1381,69 @@ mod tests {
             h.join().unwrap();
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_silent_client_is_disconnected_and_frees_its_slot() {
+        let name = format!(r"\\.\pipe\wtm-ipc-hello-timeout-{}", std::process::id());
+        let mut listener = wtm_sys::pipe::PipeListener::bind(&name, PIPE_SDDL).unwrap();
+        let shared = Shared::default();
+        let (tx, _rx) = mpsc::channel();
+        let server = std::thread::spawn(move || {
+            let conn = listener.accept().unwrap();
+            serve_with_timeouts(
+                conn,
+                &shared,
+                &tx,
+                Duration::from_millis(250),
+                Duration::from_millis(250),
+            )
+        });
+        let _client = wtm_sys::pipe::open_client(&name).unwrap();
+        let started = std::time::Instant::now();
+        let result = server.join().unwrap();
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "hello timeout should fire quickly: {:?}",
+            started.elapsed()
+        );
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[test]
+    fn an_idle_client_after_hello_is_disconnected() {
+        let name = format!(r"\\.\pipe\wtm-ipc-idle-timeout-{}", std::process::id());
+        let mut listener = wtm_sys::pipe::PipeListener::bind(&name, PIPE_SDDL).unwrap();
+        let shared = Shared::default();
+        let (tx, _rx) = mpsc::channel();
+        let server = std::thread::spawn(move || {
+            let conn = listener.accept().unwrap();
+            serve_with_timeouts(
+                conn,
+                &shared,
+                &tx,
+                Duration::from_secs(2),
+                Duration::from_millis(250),
+            )
+        });
+        let mut client = wtm_sys::pipe::open_client(&name).unwrap();
+        write_frame(
+            &mut client,
+            &Request::Hello {
+                version: PROTOCOL_VERSION,
+            },
+        )
+        .unwrap();
+        let hello: Response = read_frame(&mut client).unwrap();
+        assert!(matches!(hello, Response::Hello { .. }), "{hello:?}");
+        let started = std::time::Instant::now();
+        let result = server.join().unwrap();
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "idle timeout should fire quickly: {:?}",
+            started.elapsed()
+        );
+        assert!(result.is_ok(), "{result:?}");
+        drop(client);
     }
 }

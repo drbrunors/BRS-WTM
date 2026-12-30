@@ -232,7 +232,7 @@ pub fn install() -> anyhow::Result<()> {
             actions: Some(vec![restart(5), restart(30), restart(120)]),
         })
         .context("setting recovery actions")?;
-    println!("Installed service '{SERVICE_NAME}'. Start it with `wtm-service start`.");
+    println!("Installed service '{SERVICE_NAME}'. Start it with `brswtm-service start`.");
     println!(
         "Config: {}",
         Paths::under(&engine::default_data_dir()).config.display()

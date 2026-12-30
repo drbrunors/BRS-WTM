@@ -206,7 +206,9 @@ fn product_header(ui: &mut Ui, update: &crate::backend::UpdateState, bar_hidden:
                                 );
                                 if !matches!(
                                     update,
-                                    UpdateState::Checking | UpdateState::Installing(_)
+                                    UpdateState::Checking
+                                        | UpdateState::Installing(_)
+                                        | UpdateState::ConfirmInstall { .. }
                                 ) && crate::context_actions::action(
                                     ui,
                                     crate::i18n::tr("Check for updates"),
@@ -247,13 +249,27 @@ fn product_header(ui: &mut Ui, update: &crate::backend::UpdateState, bar_hidden:
                                 std::slice::from_ref(__wtm_i18n_0),
                             )
                         }
+                        UpdateState::ConfirmInstall {
+                            release, sha256, ..
+                        } => {
+                            let hex: String = sha256.iter().map(|b| format!("{b:02X}")).collect();
+                            crate::i18n::format(
+                                "Confirm installing {0} (SHA-256 {1}).",
+                                &[release.version_text(), hex],
+                            )
+                        }
                         UpdateState::Failed(e) => {
                             crate::i18n::format("Update check failed: {0}", std::slice::from_ref(e))
                         }
                     };
                     if crate::theme::primary_action(
                         ui,
-                        !matches!(update, UpdateState::Checking | UpdateState::Installing(_)),
+                        !matches!(
+                            update,
+                            UpdateState::Checking
+                                | UpdateState::Installing(_)
+                                | UpdateState::ConfirmInstall { .. }
+                        ),
                         crate::i18n::tr("Check for updates"),
                     )
                     .clicked()

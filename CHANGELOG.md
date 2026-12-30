@@ -6,6 +6,25 @@ Todas as mudanças relevantes deste projeto são documentadas aqui. O formato se
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-30
+
+Versão de correção do BRS WTM. A aba **Kit de ferramentas** permanece como estava.
+
+### Changed
+
+- Textos visíveis passam a citar `brswtm-service` no lugar de `wtm-service` (instalação, console e mensagens). Os nomes internos dos crates não mudam.
+- O reparo do Windows Update aborta se algum `net stop` falhar, reinicia o que parou, usa pastas de backup com data e hora e restaura as pastas se a reinicialização dos serviços falhar depois de renomear.
+- A limpeza da fila de impressão não apaga `System32\spool\PRINTERS` se o spooler não parar, e tenta iniciá-lo de novo em caso de erro. A interface e o `brs tools spooler` separam **só reiniciar o spooler** de **limpar a fila**.
+- O log das ferramentas do sistema só grava em `%ProgramData%\BRSWTM` se essa pasta (ou `logs`) já existir e for gravável; senão usa `%LOCALAPPDATA%\BRSWTM\logs`. A pasta em ProgramData não é criada por essa rotina.
+- `sfc`, DISM, `net`, `chkdsk`, PowerShell, `cmd`, `netsh`, `ipconfig` e ferramentas semelhantes são resolvidos pelo diretório do sistema, não pelo PATH.
+- As confirmações da aba **Ferramentas do Sistema** e de `brs tools` descrevem o efeito real: redefinição de rede (queda, IP estático, reinício e cópia da configuração atual), `chkdsk /F` no volume do sistema (reinício e confirmação extra; no CLI, `--fix --reboot-ok`). Falha parcial devolve erro.
+- O pipe IPC encerra clientes silenciosos: prazo para o Hello e tempo ocioso nas leituras seguintes, liberando o limite de 16 clientes.
+- SFC e DISM decodificam UTF-16LE, OEM e UTF-8, leem stderr, têm tempo limite e cancelamento; a aba mostra progresso e a saída.
+- O atualizador aceita só HTTPS nos metadados e no instalador e recusa redirecionamento para HTTP. Enquanto a compilação não estiver assinada, a instalação exige confirmação explícita com o SHA-256.
+- Na limpeza, só arquivos temporários (com idade mínima) vêm ligados por padrão. Caches de navegador, shaders e logs CBS/DISM/Windows Update ficam disponíveis para marcar.
+- O perfil padrão de loja/PDV mantém `dry_run = true`, desliga `game_mode` e `rescue_core`, e documenta que as Ferramentas do Sistema não dependem de dry-run.
+- Tradução para pt-BR de cabeçalhos e avisos do Defender que ainda estavam em inglês.
+
 ## [0.1.0] - 2026-12-30
 
 Primeira versão do BRS WTM.

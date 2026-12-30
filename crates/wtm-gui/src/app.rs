@@ -3028,8 +3028,40 @@ const UPDATE_CHECK_EVERY: Duration = Duration::from_secs(12 * 3600);
 /// A bar above everything when a newer release is out (or being installed).
 fn update_bar(ui: &mut Ui, data: &Data, state: &mut UiState, commands: &mut Vec<UiCommand>) {
     use crate::backend::UpdateState;
-    if let UpdateState::Available(release) | UpdateState::Installing(release) = &data.update {
+    if let UpdateState::Available(release)
+    | UpdateState::Installing(release)
+    | UpdateState::ConfirmInstall { release, .. } = &data.update
+    {
         state.update_release_page = Some(release.page.clone());
+    }
+    if let UpdateState::ConfirmInstall {
+        release, sha256, ..
+    } = &data.update
+    {
+        let hex: String = sha256.iter().map(|b| format!("{b:02X}")).collect();
+        egui::Panel::top("update_bar")
+            .frame(crate::theme::surface(ui))
+            .show(ui, |ui| {
+                ui.label(crate::i18n::format(
+                    "Confirm installing BRS WTM {0}. This build is unsigned, so the update is not installed automatically.",
+                    &[release.version_text()],
+                ));
+                ui.label(crate::i18n::format("SHA-256: {0}", &[hex]));
+                ui.horizontal(|ui| {
+                    if ui
+                        .button(RichText::new(crate::i18n::tr("Install this update")).strong())
+                        .clicked()
+                    {
+                        commands.push(UiCommand::ConfirmInstallUpdate);
+                        state.update_started = true;
+                    }
+                    if ui.button(crate::i18n::tr("Cancel")).clicked() {
+                        commands.push(UiCommand::CancelPendingUpdate);
+                        state.update_started = false;
+                    }
+                });
+            });
+        return;
     }
     let release = match &data.update {
         UpdateState::Available(r)
@@ -3038,6 +3070,7 @@ fn update_bar(ui: &mut Ui, data: &Data, state: &mut UiState, commands: &mut Vec<
             r
         }
         UpdateState::Installing(r) => r,
+        UpdateState::ConfirmInstall { release, .. } => release,
         // Only the failure of an install the user started is worth a bar.
         UpdateState::Failed(e) if state.update_started => {
             egui::Panel::top("update_bar")
@@ -3065,7 +3098,10 @@ fn update_bar(ui: &mut Ui, data: &Data, state: &mut UiState, commands: &mut Vec<
     };
     egui::Panel::top("update_bar").frame(crate::theme::surface(ui)).show(ui, |ui| {
         ui.horizontal(|ui| {
-            if matches!(data.update, UpdateState::Installing(_)) {
+            if matches!(
+                data.update,
+                UpdateState::Installing(_) | UpdateState::ConfirmInstall { .. }
+            ) {
                 ui.spinner();
                 ui.label({ let __wtm_i18n_0 = &(release.version_text()); crate::i18n::format("Downloading and verifying BRS WTM {0}; the installer starts next and BRS WTM restarts by itself.", std::slice::from_ref(__wtm_i18n_0)) });
                 return;
@@ -3598,7 +3634,7 @@ fn mode_badge(
             crate::i18n::tr("● Console instance"),
             warn(),
             crate::i18n::tr(
-                "Connected to a BRS WTM engine that is not the installed service (e.g. `wtm-service console`).",
+                "Connected to a BRS WTM engine that is not the installed service (e.g. `brswtm-service console`).",
             ),
         ),
         Mode::Service { admin: true, .. } => (
@@ -5364,7 +5400,7 @@ fn governor(ui: &mut Ui, data: &Data, intents: &mut Vec<Intent>) {
                 ),
             );
             ui.add_space(0.0);
-            ui.code("wtm-service install\nwtm-service start");
+            ui.code("brswtm-service install\nbrswtm-service start");
         });
         return;
     };
@@ -9809,6 +9845,8 @@ mod tests {
             UiCommand::CheckUpdate => "check update".into(),
             UiCommand::Refresh => "refresh".into(),
             UiCommand::InstallUpdate(r) => format!("install update {}", r.tag),
+            UiCommand::ConfirmInstallUpdate => "confirm install update".into(),
+            UiCommand::CancelPendingUpdate => "cancel pending update".into(),
         }
     }
 

@@ -55,11 +55,12 @@ pub fn remove_store_app(id_or_family: &str) -> Result<String, String> {
     );
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let out = std::process::Command::new("powershell")
+    let exe = crate::sys_tools::system_tool("powershell")?;
+    let out = std::process::Command::new(&exe)
         .args(["-NoProfile", "-Command", &script])
         .creation_flags(CREATE_NO_WINDOW)
         .output()
-        .map_err(|e| format!("powershell: {e}"))?;
+        .map_err(|e| format!("{}: {e}", exe.display()))?;
 
     if out.status.success() {
         Ok(format!("Removed Store package '{id_or_family}'."))

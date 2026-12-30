@@ -102,11 +102,12 @@ fn run_cmd_capture(program: &str, args: &[&str]) -> Result<(String, String), Str
     {
         last.insert_str(0, UTF8_PROLOGUE);
     }
-    let out = Command::new(program)
+    let exe = crate::sys_tools::system_tool(program)?;
+    let out = Command::new(&exe)
         .args(&argv)
         .creation_flags(CREATE_NO_WINDOW)
         .output()
-        .map_err(|e| format!("{program}: {e}"))?;
+        .map_err(|e| format!("{}: {e}", exe.display()))?;
 
     let stdout = String::from_utf8_lossy(&out.stdout).trim().to_owned();
     let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
@@ -158,21 +159,21 @@ pub fn run_repair(action: RepairAction) -> Result<String, String> {
         }
         RepairAction::NetworkReset => {
             let mut log = Vec::new();
-            let mut ok = 0usize;
+            let mut failed = false;
             for (prog, args) in [
                 ("ipconfig", &["/flushdns"][..]),
                 ("netsh", &["winsock", "reset"][..]),
                 ("netsh", &["int", "ip", "reset"][..]),
             ] {
                 match run_cmd(prog, args) {
-                    Ok(out) => {
-                        ok += 1;
-                        log.push(out);
+                    Ok(out) => log.push(out),
+                    Err(e) => {
+                        failed = true;
+                        log.push(format!("Warning: {e}"));
                     }
-                    Err(e) => log.push(format!("Warning: {e}")),
                 }
             }
-            if ok == 0 {
+            if failed {
                 Err(log.join("\n\n"))
             } else {
                 Ok(log.join("\n\n"))

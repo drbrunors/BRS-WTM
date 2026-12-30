@@ -33,6 +33,8 @@ upgrade the GUI, CLI and service together, close the GUI and run the new MSI.
 Uninstall from **Settings → Apps**. The installer preserves configuration and
 history in `%ProgramData%\BRSWTM` across upgrades and removal.
 
+The service binary is `brswtm-service.exe`. Install it with `brswtm-service install` and start it with `brswtm-service start` from an elevated prompt.
+
 The GUI and CLI require a matching service protocol. If the installed service
 is newer than the open window, close the window and reopen BRS WTM from the
 installed shortcut. Update a portable copy to the matching release. If the

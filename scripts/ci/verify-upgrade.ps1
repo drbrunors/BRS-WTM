@@ -65,7 +65,7 @@ function Installed([version]$Version) {
     $actual = & $cli --version
     Assert ($LASTEXITCODE -eq 0 -and $actual -ceq "wtm $Version") "installed CLI version $Version"
     $actual = & (Join-Path $install 'brswtm-service.exe') --version
-    Assert ($LASTEXITCODE -eq 0 -and $actual -ceq "wtm-service $Version") "installed service binary version $Version"
+    Assert ($LASTEXITCODE -eq 0 -and $actual -ceq "brswtm-service $Version") "installed service binary version $Version"
     Wait-Until { & $cli history --hours 1 -n 10000 *> $null; $LASTEXITCODE -eq 0 } 'verified service IPC'
 }
 $sqlite = @'

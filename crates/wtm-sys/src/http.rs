@@ -8,9 +8,10 @@ use core::ffi::c_void;
 use windows::Win32::Networking::WinHttp::{
     URL_COMPONENTS, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE,
     WINHTTP_OPEN_REQUEST_FLAGS, WINHTTP_OPTION_REDIRECT_POLICY,
-    WINHTTP_OPTION_REDIRECT_POLICY_NEVER, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE,
-    WinHttpCloseHandle, WinHttpConnect, WinHttpCrackUrl, WinHttpOpen, WinHttpOpenRequest,
-    WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest,
+    WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP, WINHTTP_OPTION_REDIRECT_POLICY_NEVER,
+    WINHTTP_OPTION_URL, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE, WinHttpCloseHandle,
+    WinHttpConnect, WinHttpCrackUrl, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryHeaders,
+    WinHttpQueryOption, WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest,
     WinHttpSetOption, WinHttpSetTimeouts,
 };
 use windows::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHash};
@@ -62,7 +63,29 @@ pub fn get(url: &str, user_agent: &str) -> Result<(u16, Vec<u8>)> {
         bytes: 512 << 20,
         time: std::time::Duration::from_secs(15 * 60),
     };
-    request("GET", url, &[], None, user_agent, 30_000, limit, true)
+    request(
+        "GET",
+        url,
+        &[],
+        None,
+        user_agent,
+        30_000,
+        limit,
+        true,
+        false,
+    )
+}
+
+/// Like [`get`], but the URL must be HTTPS and a redirect to HTTP is refused.
+pub fn get_https(url: &str, user_agent: &str) -> Result<(u16, Vec<u8>)> {
+    if !url.starts_with("https://") {
+        return Err(invalid_https_url());
+    }
+    let limit = Limit {
+        bytes: 512 << 20,
+        time: std::time::Duration::from_secs(15 * 60),
+    };
+    request("GET", url, &[], None, user_agent, 30_000, limit, true, true)
 }
 
 /// Bounded update metadata: one MiB, with a 15-second overall deadline and
@@ -79,6 +102,28 @@ pub fn get_metadata(url: &str, user_agent: &str) -> Result<(u16, Vec<u8>)> {
             bytes: 1 << 20,
             time: std::time::Duration::from_secs(15),
         },
+        true,
+        false,
+    )
+}
+
+/// Like [`get_metadata`], HTTPS only, redirects to HTTP refused.
+pub fn get_metadata_https(url: &str, user_agent: &str) -> Result<(u16, Vec<u8>)> {
+    if !url.starts_with("https://") {
+        return Err(invalid_https_url());
+    }
+    request(
+        "GET",
+        url,
+        &[],
+        None,
+        user_agent,
+        5_000,
+        Limit {
+            bytes: 1 << 20,
+            time: std::time::Duration::from_secs(15),
+        },
+        true,
         true,
     )
 }
@@ -106,6 +151,7 @@ pub fn post(
         timeout_ms,
         limit,
         true,
+        false,
     )
 }
 
@@ -126,7 +172,7 @@ pub fn call(
         time: std::time::Duration::from_millis(timeout_ms.max(0) as u64 + 60_000),
     };
     request(
-        method, url, headers, body, user_agent, timeout_ms, limit, false,
+        method, url, headers, body, user_agent, timeout_ms, limit, false, false,
     )
 }
 
@@ -134,6 +180,14 @@ fn invalid_url() -> Error {
     windows::core::Error::new(
         windows::Win32::Foundation::ERROR_INVALID_PARAMETER.to_hresult(),
         "URL must be an absolute http or https address",
+    )
+    .into()
+}
+
+fn invalid_https_url() -> Error {
+    windows::core::Error::new(
+        windows::Win32::Foundation::ERROR_INVALID_PARAMETER.to_hresult(),
+        "URL must be an absolute https address",
     )
     .into()
 }
@@ -155,6 +209,7 @@ fn request(
     timeout_ms: i32,
     limit: Limit,
     follow_redirects: bool,
+    https_only: bool,
 ) -> Result<(u16, Vec<u8>)> {
     if timeout_ms <= 0 {
         return Err(windows::core::Error::new(
@@ -187,6 +242,9 @@ fn request(
     let url_w: Vec<u16> = url.encode_utf16().collect();
     if url_w.is_empty() || !(url.starts_with("https://") || url.starts_with("http://")) {
         return Err(invalid_url());
+    }
+    if https_only && !url.starts_with("https://") {
+        return Err(invalid_https_url());
     }
     // Null pointers with non-zero lengths: WinHTTP points into `url_w`.
     let mut parts = URL_COMPONENTS {
@@ -265,6 +323,13 @@ fn request(
                 WINHTTP_OPTION_REDIRECT_POLICY,
                 Some(&never),
             )?;
+        } else if https_only {
+            let disallow = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP.to_ne_bytes();
+            WinHttpSetOption(
+                Some(request.0),
+                WINHTTP_OPTION_REDIRECT_POLICY,
+                Some(&disallow),
+            )?;
         }
         WinHttpSendRequest(
             request.0,
@@ -275,6 +340,25 @@ fn request(
             0,
         )?;
         WinHttpReceiveResponse(request.0, std::ptr::null_mut())?;
+        if https_only {
+            let mut url_buf = [0u16; 2048];
+            let mut url_len = (url_buf.len() * 2) as u32;
+            WinHttpQueryOption(
+                request.0,
+                WINHTTP_OPTION_URL,
+                Some(url_buf.as_mut_ptr().cast()),
+                &mut url_len,
+            )?;
+            let chars = (url_len as usize / 2).saturating_sub(1);
+            let final_url = String::from_utf16_lossy(&url_buf[..chars.min(url_buf.len())]);
+            if !final_url.starts_with("https://") {
+                return Err(windows::core::Error::new(
+                    windows::Win32::Foundation::ERROR_INVALID_PARAMETER.to_hresult(),
+                    "the update redirect left HTTPS",
+                )
+                .into());
+            }
+        }
         let mut status = 0u32;
         let mut len = size_of::<u32>() as u32;
         WinHttpQueryHeaders(
@@ -391,7 +475,18 @@ Connection: close
             time: std::time::Duration::from_secs(60),
         };
         let url = format!("http://127.0.0.1:{port}/");
-        let e = request("GET", &url, &[], None, "wtm-test", 30_000, limit, true).unwrap_err();
+        let e = request(
+            "GET",
+            &url,
+            &[],
+            None,
+            "wtm-test",
+            30_000,
+            limit,
+            true,
+            false,
+        )
+        .unwrap_err();
         assert!(e.to_string().contains("larger than 1024 bytes"), "{e}");
         server.join().unwrap();
 
@@ -420,7 +515,18 @@ Content-Length: 100
             time: std::time::Duration::from_millis(300),
         };
         let url = format!("http://127.0.0.1:{port}/");
-        let e = request("GET", &url, &[], None, "wtm-test", 30_000, limit, true).unwrap_err();
+        let e = request(
+            "GET",
+            &url,
+            &[],
+            None,
+            "wtm-test",
+            30_000,
+            limit,
+            true,
+            false,
+        )
+        .unwrap_err();
         assert!(e.to_string().contains("took longer"), "{e}");
         trickle.join().unwrap();
     }
@@ -549,6 +655,8 @@ Content-Length: 100
         assert!(empty.contains("absolute http or https"), "{empty}");
         assert!(get_metadata("", "wtm-test").is_err());
         assert!(get("https://", "wtm-test").is_err());
+        assert!(get_https("http://127.0.0.1/", "wtm-test").is_err());
+        assert!(get_metadata_https("http://example.test/", "wtm-test").is_err());
         // Nothing listens on port 1.
         assert!(get("http://127.0.0.1:1/", "wtm-test").is_err());
     }

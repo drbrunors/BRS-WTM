@@ -122,16 +122,25 @@ fn parse_release_for(json: &[u8], suffix: &str) -> Result<Release, String> {
 const USER_AGENT: &str = concat!("BRS WTM/", env!("CARGO_PKG_VERSION"));
 
 fn usable_url(url: &str) -> Result<(), String> {
-    if url.starts_with("https://") || url.starts_with("http://") {
-        Ok(())
-    } else {
-        Err("the update address is missing or is not an HTTP URL".into())
+    if url.starts_with("https://") {
+        return Ok(());
     }
+    // Local test servers speak HTTP; production metadata and installers do not.
+    #[cfg(test)]
+    if url.starts_with("http://127.0.0.1") || url.starts_with("http://localhost") {
+        return Ok(());
+    }
+    Err("the update address is missing or is not an HTTPS URL".into())
 }
 
 fn fetch(url: &str) -> Result<Vec<u8>, String> {
     usable_url(url)?;
-    match wtm_sys::http::get(url, USER_AGENT) {
+    let got = if url.starts_with("https://") {
+        wtm_sys::http::get_https(url, USER_AGENT)
+    } else {
+        wtm_sys::http::get(url, USER_AGENT)
+    };
+    match got {
         Ok((200, body)) => Ok(body),
         Ok((status, _)) => Err(format!("{url} answered HTTP {status}")),
         Err(e) => Err(format!("cannot reach {url}: {e}")),
@@ -146,7 +155,12 @@ pub fn latest() -> Result<Release, String> {
 
 fn fetch_metadata(url: &str) -> Result<Vec<u8>, String> {
     usable_url(url)?;
-    match wtm_sys::http::get_metadata(url, USER_AGENT) {
+    let got = if url.starts_with("https://") {
+        wtm_sys::http::get_metadata_https(url, USER_AGENT)
+    } else {
+        wtm_sys::http::get_metadata(url, USER_AGENT)
+    };
+    match got {
         Ok((200, body)) => Ok(body),
         Ok((status, _)) => Err(format!("{url} answered HTTP {status}")),
         Err(e) => Err(format!("cannot reach {url}: {e}")),
@@ -572,6 +586,9 @@ mod tests {
         assert!(latest_with(|_| Ok(b"not JSON".to_vec())).is_err());
         assert!(usable_url("").is_err());
         assert!(fetch_metadata("").is_err());
+        assert!(usable_url("http://example.test/latest").is_err());
+        assert!(usable_url("https://example.test/latest").is_ok());
+        assert!(fetch("http://example.test/a.msi").is_err());
     }
 
     #[test]

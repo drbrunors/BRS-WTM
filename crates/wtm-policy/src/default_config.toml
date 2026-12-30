@@ -2,6 +2,8 @@
 
 # Log what would be done without touching any process.
 # Review the log, then set to false to enforce.
+# System Tools actions (aba Ferramentas do Sistema / brs tools) do not
+# depend on dry_run: they run only after explicit confirmation.
 dry_run = true
 
 # How often processes are sampled.
@@ -122,7 +124,7 @@ end_after_mins = 0
 # release_cpu_percent for release_secs. working_set_mb of the service is
 # never paged out.
 [reserve]
-rescue_core = true
+rescue_core = false
 trigger_cpu_percent = 95.0
 sustain_secs = 3
 release_cpu_percent = 75.0
@@ -135,7 +137,7 @@ exempt = []
 # machine get `actions`, rolled back when it ends. power_plan switches to the
 # High performance power plan meanwhile and back afterwards.
 [game_mode]
-enabled = true
+enabled = false
 background_cpu_percent = 2.0
 actions = [{ priority = "below_normal" }, "eco_qos"]
 power_plan = false

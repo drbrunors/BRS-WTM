@@ -17,7 +17,7 @@ use windows::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientProcessId,
     GetNamedPipeClientSessionId, GetNamedPipeServerProcessId, ImpersonateNamedPipeClient,
     PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES,
-    PIPE_WAIT,
+    PIPE_WAIT, PeekNamedPipe,
 };
 use windows::core::PCWSTR;
 
@@ -207,6 +207,27 @@ impl PipeConnection {
     /// Whether the client's (elevated) token is in BUILTIN\Administrators.
     pub fn client_is_admin(&self) -> Result<bool> {
         self.as_client(is_current_token_admin)?
+    }
+
+    /// Waits until the pipe has bytes to read, or `timeout` elapses.
+    pub fn wait_readable(&self, timeout: std::time::Duration) -> io::Result<()> {
+        let deadline = std::time::Instant::now() + timeout;
+        loop {
+            let mut avail = 0u32;
+            // SAFETY: valid connected pipe handle; `avail` is writable.
+            unsafe { PeekNamedPipe(raw(&self.file), None, 0, None, Some(&mut avail), None) }
+                .map_err(|e| io::Error::other(e.to_string()))?;
+            if avail > 0 {
+                return Ok(());
+            }
+            if std::time::Instant::now() >= deadline {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "pipe read timed out",
+                ));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
     }
 }
 

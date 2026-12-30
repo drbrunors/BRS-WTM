@@ -34,7 +34,7 @@ pub struct ReserveConfig {
 impl Default for ReserveConfig {
     fn default() -> Self {
         Self {
-            rescue_core: true,
+            rescue_core: false,
             trigger_cpu_percent: 95.0,
             sustain_secs: 3,
             release_cpu_percent: 75.0,
@@ -171,10 +171,17 @@ mod tests {
         start + Duration::from_secs(s)
     }
 
+    fn rescue_on() -> ReserveConfig {
+        ReserveConfig {
+            rescue_core: true,
+            ..ReserveConfig::default()
+        }
+    }
+
     #[test]
     fn engages_after_sustained_overload_and_releases_after_recovery() {
         let t = Instant::now();
-        let mut r = RescueCore::new(ReserveConfig::default());
+        let mut r = RescueCore::new(rescue_on());
         assert_eq!(r.tick(t, 99.0), None);
         assert_eq!(r.tick(secs(t, 2), 99.0), None);
         // A dip resets the clock.
@@ -195,6 +202,7 @@ mod tests {
         let t = Instant::now();
         let mut r = RescueCore::new(ReserveConfig {
             sustain_secs: 0,
+            rescue_core: true,
             ..ReserveConfig::default()
         });
         assert_eq!(r.tick(t, 100.0), Some(RescueStep::Engage));
@@ -209,7 +217,7 @@ mod tests {
     #[test]
     fn stricter_thresholds_require_fresh_rescue_and_release_windows() {
         let t = Instant::now();
-        let mut cfg = ReserveConfig::default();
+        let mut cfg = rescue_on();
         let mut r = RescueCore::new(cfg.clone());
         assert_eq!(r.tick(t, 96.0), None);
         cfg.trigger_cpu_percent = 98.0;
@@ -225,7 +233,7 @@ mod tests {
 
     #[test]
     fn reenabled_rescue_requires_a_fresh_overload_window() {
-        let cfg = ReserveConfig::default();
+        let cfg = rescue_on();
         let mut r = RescueCore::new(cfg.clone());
         let t = Instant::now();
         assert_eq!(
@@ -292,7 +300,7 @@ mod tests {
     #[test]
     fn ignores_non_finite_cpu_samples() {
         let t0 = Instant::now();
-        let mut r = RescueCore::new(ReserveConfig::default());
+        let mut r = RescueCore::new(rescue_on());
 
         assert_eq!(r.tick(t0, 96.0), None);
         assert_eq!(r.tick(t0 + Duration::from_secs(2), f32::NAN), None);

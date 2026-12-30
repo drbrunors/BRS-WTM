@@ -31,7 +31,7 @@ pub struct GameModeConfig {
 impl Default for GameModeConfig {
     fn default() -> Self {
         Self {
-            enabled: true,
+            enabled: false,
             background_cpu_percent: 2.0,
             actions: vec![Action::Priority(PriorityLevel::BelowNormal), Action::EcoQos],
             power_plan: false,
@@ -215,6 +215,7 @@ mod tests {
     #[test]
     fn empty_actions_never_count_as_calmed() {
         let mut g = GameMode::new(GameModeConfig {
+            enabled: true,
             actions: vec![],
             power_plan: true,
             ..Default::default()
@@ -260,6 +261,13 @@ mod tests {
         ))
     }
 
+    fn game_on() -> GameModeConfig {
+        GameModeConfig {
+            enabled: true,
+            ..GameModeConfig::default()
+        }
+    }
+
     #[test]
     fn calms_busy_background_apps_while_a_game_runs_and_restores_after() {
         let procs = [
@@ -270,7 +278,7 @@ mod tests {
             proc(50, "csrss.exe", 5.0),
             proc(60, "BRSWTM.exe", 3.0),
         ];
-        let mut g = GameMode::new(GameModeConfig::default());
+        let mut g = GameMode::new(game_on());
         let (d, change) = g.tick(game(&[10]), &procs);
         assert_eq!(change, Some(GameChange::Started("game.exe".into())));
         let targets: HashSet<u32> = d.iter().map(|d| d.target().pid).collect();
@@ -291,7 +299,7 @@ mod tests {
     #[test]
     fn processes_joining_the_game_are_handed_back_and_off_means_off() {
         let procs = [proc(10, "game.exe", 60.0), proc(20, "helper.exe", 8.0)];
-        let mut g = GameMode::new(GameModeConfig::default());
+        let mut g = GameMode::new(game_on());
         g.tick(game(&[10]), &procs);
         let (d, _) = g.tick(game(&[10, 20]), &procs);
         assert!(
@@ -318,13 +326,13 @@ mod tests {
             service,
             proc(40, "sync.exe", 8.0),
         ];
-        let mut g = GameMode::new(GameModeConfig::default());
+        let mut g = GameMode::new(game_on());
         let (d, _) = g.tick(game(&[10]), &procs);
         let targets: HashSet<u32> = d.iter().map(|d| d.target().pid).collect();
         assert_eq!(targets, [40].into());
 
         // A "game" in session 0 calms nothing.
-        let mut g = GameMode::new(GameModeConfig::default());
+        let mut g = GameMode::new(game_on());
         let (d, _) = g.tick(game(&[30]), &procs);
         assert!(d.is_empty());
     }
@@ -352,12 +360,12 @@ mod tests {
             proc(22, "neg.exe", -5.0),
             proc(23, "busy.exe", 10.0),
         ];
-        let mut g = GameMode::new(GameModeConfig::default());
+        let mut g = GameMode::new(game_on());
         let (d, _) = g.tick(game(&[10]), &procs);
         let pids: HashSet<u32> = d.iter().map(|d| d.target().pid).collect();
         assert_eq!(pids, [23].into());
 
-        let mut g2 = GameMode::new(GameModeConfig::default());
+        let mut g2 = GameMode::new(game_on());
         let (d2, _) = g2.tick(game(&[10]), &procs[..3]);
         assert!(d2.is_empty());
     }
@@ -371,7 +379,7 @@ mod tests {
         let mut g2 = proc(30, "game_b.exe", 60.0);
         g2.session_id = 2;
 
-        let mut gm = GameMode::new(GameModeConfig::default());
+        let mut gm = GameMode::new(game_on());
         let (d1, _) = gm.tick(game(&[10]), &[g1, helper.clone()]);
         assert!(
             d1.iter()

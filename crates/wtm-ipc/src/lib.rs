@@ -53,6 +53,11 @@ impl std::error::Error for ProtocolMismatch {}
 
 const MAX_FRAME: usize = 32 * 1024 * 1024;
 
+/// How long the server waits for the Hello frame after a client connects.
+pub const HELLO_READ_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a connected client may stay silent between frames.
+pub const IDLE_READ_TIMEOUT: Duration = Duration::from_secs(90);
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Request {
     Hello {

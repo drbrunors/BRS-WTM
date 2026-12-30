@@ -985,6 +985,7 @@ mod tests {
             .clone();
         let events = EventLog::default();
         let cfg = ReserveConfig {
+            rescue_core: true,
             sustain_secs: 0,
             release_secs: 0,
             ..ReserveConfig::default()
@@ -1080,6 +1081,7 @@ mod tests {
                 .find(|p| p.pid == pid)
         });
         let cfg = |exempt: &[&str]| ReserveConfig {
+            rescue_core: true,
             sustain_secs: 0,
             release_secs: 0,
             exempt: exempt.iter().map(|s| (*s).to_owned()).collect(),
@@ -1305,6 +1307,7 @@ mod placement_tests {
         let fake = Fake::default();
         fake.own.lock().unwrap().insert(20);
         let cfg = ReserveConfig {
+            rescue_core: true,
             sustain_secs: 0,
             ..ReserveConfig::default()
         };
@@ -1812,7 +1815,10 @@ cores = 1"
         Record::new(&path).add([&pending]).unwrap();
         let fake = Fake::default();
         fake.fail_release.lock().unwrap().insert(20);
-        let cfg = ReserveConfig::default();
+        let cfg = ReserveConfig {
+            rescue_core: true,
+            ..ReserveConfig::default()
+        };
         let mut r = Rescue::with(
             cfg.clone(),
             true,
@@ -2120,6 +2126,7 @@ cores = 1",
     fn the_rescue_core_and_entries_share_one_plan() {
         let fake = Fake::default();
         let cfg = ReserveConfig {
+            rescue_core: true,
             sustain_secs: 0,
             release_secs: 0,
             ..ReserveConfig::default()

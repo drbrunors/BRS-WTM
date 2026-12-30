@@ -152,7 +152,7 @@ background workers.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `rescue_core` | `true` | Keep one core free while overloaded. |
+| `rescue_core` | `false` | Keep one core free while overloaded. |
 | `trigger_cpu_percent` | `95.0` | System CPU that engages the rescue core... |
 | `sustain_secs` | `3` | ...when it lasts this long. |
 | `release_cpu_percent` | `75.0` | System CPU that hands the core back... |
@@ -176,7 +176,7 @@ the status bar show *Game mode* meanwhile.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `enabled` | `true` | |
+| `enabled` | `false` | |
 | `background_cpu_percent` | `2.0` | Background apps using at least this share of the machine are calmed. |
 | `actions` | below-normal priority + efficiency mode | `cpu_cap_relative` is not allowed. |
 | `power_plan` | `false` | Switch to the High performance power plan meanwhile and back to the previous plan afterwards (see [`[[while_running]]`](#while_running--app-power) for how plans are shared). |

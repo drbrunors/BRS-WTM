@@ -45,7 +45,7 @@ Não há capturas de tela neste repositório.
 
 ### MSI
 
-O instalador `BRSWTM-0.1.0-x64.msi` coloca o aplicativo e o serviço em `Program Files\BRS WTM`, adiciona `brs` ao PATH e cria o atalho no menu Iniciar. O Windows pede aprovação de administrador.
+O instalador `BRSWTM-0.1.1-x64.msi` coloca o aplicativo e o serviço em `Program Files\BRS WTM`, adiciona `brs` ao PATH e cria o atalho no menu Iniciar. O Windows pede aprovação de administrador.
 
 ### ZIP
 
@@ -86,9 +86,9 @@ brs tools sfc --yes
 | `brs tools sfc` | Executa `sfc /scannow` |
 | `brs tools dism` | Executa DISM RestoreHealth |
 | `brs tools wu-repair` | Repara o Windows Update |
-| `brs tools spooler` | Reinicia o spooler e limpa a fila |
+| `brs tools spooler` | Reinicia o spooler; `--clear` limpa a fila |
 | `brs tools restore-point` | Cria um ponto de restauração |
-| `brs tools chkdsk C:` | Verifica um volume |
+| `brs tools chkdsk C:` | Verifica um volume; `--fix --reboot-ok` agenda `chkdsk /F` |
 
 As mesmas ações estão na aba **Ferramentas do Sistema**.
 
@@ -116,7 +116,7 @@ cargo build --locked --release --workspace
 .\scripts\build-hardware.ps1 -OutputDir target\release\hardware
 dotnet tool restore
 dotnet wix extension add WixToolset.Util.wixext/5.0.2
-$version = "0.1.0"
+$version = "0.1.1"
 dotnet wix build installer\BRSWTM.wxs -ext WixToolset.Util.wixext -arch x64 -d Version=$version -d BinDir=target\release -o dist\BRSWTM-$version-x64.msi
 ```
 

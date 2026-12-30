@@ -1,7 +1,10 @@
 //! System tools tab for store support: status, inventory, repair and cleanup.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
 use eframe::egui::{self, RichText, Ui};
-use wtm_core::sys_tools::{self, MachineInventory, MachineStatus, ToolAction};
+use wtm_core::sys_tools::{self, MachineInventory, MachineStatus, ToolAction, ToolProgress};
 
 use crate::background::Task;
 
@@ -11,19 +14,28 @@ pub struct View {
     inventory: Option<MachineInventory>,
     log: String,
     pending: Option<ToolAction>,
-    queued: Option<(ToolAction, bool)>,
+    extra_pending: Option<ToolAction>,
+    queued: Option<(ToolAction, bool, bool)>,
     refresh_status: bool,
     job: Task<String>,
     status_job: Task<MachineStatus>,
     inventory_job: Task<MachineInventory>,
     drive: String,
+    progress: Arc<Mutex<Progress>>,
+    cancel: Arc<AtomicBool>,
+}
+
+#[derive(Default)]
+struct Progress {
+    percent: Option<f32>,
+    lines: Vec<String>,
 }
 
 impl View {
     pub fn show(&mut self, ui: &mut Ui) {
         self.poll();
-        if let Some((action, confirmed)) = self.queued.take() {
-            self.start(ui, action, confirmed);
+        if let Some((action, confirmed, extra)) = self.queued.take() {
+            self.start(ui, action, confirmed, extra);
         }
         if self.refresh_status && !self.status_job.busy() {
             self.refresh_status = false;
@@ -126,7 +138,12 @@ impl View {
             );
             self.action_button(
                 ui,
-                crate::i18n::tr("Reset print spooler"),
+                crate::i18n::tr("Restart print spooler"),
+                ToolAction::SpoolerRestart,
+            );
+            self.action_button(
+                ui,
+                crate::i18n::tr("Clear print queue"),
                 ToolAction::SpoolerReset,
             );
             self.action_button(
@@ -146,13 +163,38 @@ impl View {
                     drive: self.drive.clone(),
                 });
             }
+            if ui.button(crate::i18n::tr("Repair disk")).clicked() {
+                self.ask(ToolAction::CheckDiskRepair {
+                    drive: self.drive.clone(),
+                });
+            }
         });
 
         if self.job.busy() {
-            ui.label(crate::i18n::tr("Working…"));
+            ui.horizontal(|ui| {
+                ui.label(crate::i18n::tr("Working…"));
+                if ui.button(crate::i18n::tr("Cancel")).clicked() {
+                    self.cancel.store(true, Ordering::Relaxed);
+                }
+            });
+            if let Ok(progress) = self.progress.lock() {
+                if let Some(p) = progress.percent {
+                    ui.add(egui::ProgressBar::new(p / 100.0).show_percentage());
+                }
+                if !progress.lines.is_empty() {
+                    egui::ScrollArea::vertical()
+                        .max_height(180.0)
+                        .stick_to_bottom(true)
+                        .show(ui, |ui| {
+                            ui.label(RichText::new(progress.lines.join("\n")).monospace());
+                        });
+                }
+            }
+            ui.ctx().request_repaint();
         }
         if !self.log.is_empty() {
             ui.add_space(8.0);
+            crate::theme::section(ui, crate::i18n::tr("Output"));
             egui::ScrollArea::vertical()
                 .max_height(220.0)
                 .show(ui, |ui| {
@@ -163,9 +205,13 @@ impl View {
         if let Some(action) = self.pending.clone() {
             egui::Modal::new(egui::Id::unique("system-tool-confirm")).show(ui.ctx(), |ui| {
                 ui.heading(crate::i18n::tr("Confirm system change"));
-                ui.label(crate::i18n::format(
-                    "Run {0}? This can change Windows and needs administrator rights.",
-                    &[action.label().to_owned()],
+                ui.label(crate::i18n::tr(action.label()));
+                let detail = action.confirm_detail();
+                if !detail.is_empty() {
+                    ui.label(&detail);
+                }
+                ui.label(crate::i18n::tr(
+                    "This can change Windows and needs administrator rights.",
                 ));
                 ui.horizontal(|ui| {
                     if ui.button(crate::i18n::tr("Cancel")).clicked() {
@@ -173,7 +219,32 @@ impl View {
                     }
                     if ui.button(crate::i18n::tr("Run")).clicked() {
                         self.pending = None;
-                        self.start(ui, action, true);
+                        if action.needs_extra_confirm() {
+                            self.extra_pending = Some(action);
+                        } else {
+                            self.start(ui, action, true, false);
+                        }
+                    }
+                });
+            });
+        }
+
+        if let Some(action) = self.extra_pending.clone() {
+            egui::Modal::new(egui::Id::unique("system-tool-extra-confirm")).show(ui.ctx(), |ui| {
+                ui.heading(crate::i18n::tr("Confirm reboot for disk repair"));
+                ui.label(crate::i18n::tr(
+                    "chkdsk /F on the system volume requires a restart. Confirm again to schedule it.",
+                ));
+                ui.horizontal(|ui| {
+                    if ui.button(crate::i18n::tr("Cancel")).clicked() {
+                        self.extra_pending = None;
+                    }
+                    if ui
+                        .button(crate::i18n::tr("Schedule repair and restart later"))
+                        .clicked()
+                    {
+                        self.extra_pending = None;
+                        self.start(ui, action, true, true);
                     }
                 });
             });
@@ -190,17 +261,44 @@ impl View {
         if action.needs_confirm() {
             self.pending = Some(action);
         } else {
-            self.queued = Some((action, true));
+            self.queued = Some((action, true, false));
         }
     }
 
-    fn start(&mut self, ui: &Ui, action: ToolAction, confirmed: bool) {
+    fn start(&mut self, ui: &Ui, action: ToolAction, confirmed: bool, extra: bool) {
         if self.job.busy() {
             return;
         }
         self.log.clear();
+        self.cancel.store(false, Ordering::Relaxed);
+        if let Ok(mut progress) = self.progress.lock() {
+            *progress = Progress::default();
+        }
+        let progress = self.progress.clone();
+        let cancel = self.cancel.clone();
+        let ctx = ui.ctx().clone();
         self.job.start(ui.ctx(), move || {
-            sys_tools::run_tool(action, confirmed, |_| {})
+            sys_tools::run_tool_with(
+                action,
+                confirmed,
+                extra,
+                Some(&cancel),
+                |p: ToolProgress| {
+                    if let Ok(mut slot) = progress.lock() {
+                        if p.percent.is_some() {
+                            slot.percent = p.percent;
+                        }
+                        if !p.line.is_empty() {
+                            slot.lines.push(p.line);
+                            if slot.lines.len() > 400 {
+                                let extra = slot.lines.len() - 400;
+                                slot.lines.drain(..extra);
+                            }
+                        }
+                    }
+                    ctx.request_repaint();
+                },
+            )
         });
     }
 

@@ -1740,7 +1740,7 @@ fn protection(ui: &mut Ui, data: &Data, commands: &mut Vec<UiCommand>) {
             ui.label(crate::i18n::tr(
                 "Install and start it from an elevated prompt:",
             ));
-            ui.code("wtm-service install\nwtm-service start");
+            ui.code("brswtm-service install\nbrswtm-service start");
         }
         return;
     }
