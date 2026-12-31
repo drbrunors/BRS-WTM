@@ -52,6 +52,7 @@ pub struct Config {
     /// A power plan, and the computer kept awake, while an app runs.
     pub while_running: Vec<crate::WhileRunning>,
     /// Disk, SMART and temperature notifications.
+    #[serde(default)]
     pub alerts: AlertsConfig,
 }
 
@@ -367,6 +368,18 @@ mod tests {
         );
         assert!(set_config_value("governor = 1", "governor", "x", 1i64).is_err());
         assert!(set_config_value("not toml [", "", "x", 1i64).is_err());
+    }
+
+    #[test]
+    fn partial_alerts_section_keeps_the_other_defaults() {
+        let config = Config::from_toml("[alerts]\nenabled = false\n").unwrap();
+        assert!(!config.alerts.enabled);
+        assert_eq!(config.alerts.disk_free_percent, 10.0);
+        assert_eq!(config.alerts.temp_celsius, 90.0);
+        assert_eq!(config.alerts.cooldown_secs, 3600);
+        let only_temp = Config::from_toml("[alerts]\ntemp_celsius = 80.0\n").unwrap();
+        assert!(only_temp.alerts.enabled);
+        assert_eq!(only_temp.alerts.temp_celsius, 80.0);
     }
 
     #[test]

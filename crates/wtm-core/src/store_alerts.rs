@@ -1,6 +1,10 @@
 //! Alertas de disco, SMART e temperatura, com limite de repetição.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -91,18 +95,85 @@ impl RateLimit {
     }
 }
 
-/// Coleta leituras leves e devolve os alertas atuais.
-pub fn current(thresholds: &AlertThresholds) -> Vec<StoreAlert> {
-    let volumes: Vec<(String, f32)> = wtm_sys::volumes::volumes()
+fn volumes_free() -> Vec<(String, f32)> {
+    wtm_sys::volumes::volumes()
         .into_iter()
         .filter(|v| v.kind == wtm_sys::volumes::DriveKind::Fixed && v.total > 0)
         .map(|v| (v.root, (v.free as f64 / v.total as f64 * 100.0) as f32))
-        .collect();
-    let smart = crate::health::collect()
-        .smart
-        .iter()
-        .any(|s| s.predict_failure);
-    evaluate(thresholds, &volumes, smart, &[])
+        .collect()
+}
+
+fn smart_failure_quick() -> bool {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let fail = wtm_sys::physical_disk::predictive_status()
+            .iter()
+            .any(|(_, _, fail)| *fail);
+        let _ = tx.send(fail);
+    });
+    rx.recv_timeout(Duration::from_secs(3)).unwrap_or(false)
+}
+
+/// Leituras leves: volumes, SMART com tempo limite e temperaturas já lidas.
+/// Nunca chama o relatório de saúde completo.
+pub fn collect_cheap(thresholds: &AlertThresholds, temps: &[(String, f32)]) -> Vec<StoreAlert> {
+    if !thresholds.enabled {
+        return Vec::new();
+    }
+    evaluate(thresholds, &volumes_free(), smart_failure_quick(), temps)
+}
+
+/// Coleta leituras leves e devolve os alertas atuais.
+pub fn current(thresholds: &AlertThresholds) -> Vec<StoreAlert> {
+    collect_cheap(thresholds, &[])
+}
+
+/// Coletor em thread própria. O laço do serviço só lê o último resultado.
+pub struct AlertPump {
+    latest: Arc<Mutex<Vec<StoreAlert>>>,
+    stop: Arc<AtomicBool>,
+    handle: Option<JoinHandle<()>>,
+}
+
+impl AlertPump {
+    pub fn start<F>(interval: Duration, mut collect: F) -> Self
+    where
+        F: FnMut() -> Vec<StoreAlert> + Send + 'static,
+    {
+        let latest = Arc::new(Mutex::new(Vec::new()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let latest_bg = latest.clone();
+        let stop_bg = stop.clone();
+        let handle = thread::spawn(move || {
+            while !stop_bg.load(Ordering::Relaxed) {
+                let alerts = collect();
+                *latest_bg.lock().unwrap_or_else(PoisonError::into_inner) = alerts;
+                let deadline = Instant::now() + interval;
+                while Instant::now() < deadline && !stop_bg.load(Ordering::Relaxed) {
+                    thread::sleep(Duration::from_millis(50));
+                }
+            }
+        });
+        Self {
+            latest,
+            stop,
+            handle: Some(handle),
+        }
+    }
+
+    /// Último lote, sem esperar o coletor.
+    pub fn take(&self) -> Vec<StoreAlert> {
+        std::mem::take(&mut *self.latest.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
+impl Drop for AlertPump {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
 }
 
 #[cfg(test)]
@@ -139,5 +210,29 @@ mod tests {
             now + Duration::from_secs(61),
             Duration::from_secs(60)
         ));
+    }
+
+    #[test]
+    fn slow_collector_does_not_delay_the_tick() {
+        let pump = AlertPump::start(Duration::from_secs(60), || {
+            thread::sleep(Duration::from_secs(2));
+            vec![StoreAlert {
+                key: "slow".into(),
+                message: "lento".into(),
+            }]
+        });
+        let started = Instant::now();
+        let mut ticks = 0u32;
+        while started.elapsed() < Duration::from_millis(200) {
+            let _ = pump.take();
+            ticks += 1;
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(ticks >= 5, "ticks {ticks}");
+        assert!(
+            started.elapsed() < Duration::from_millis(500),
+            "tick waited on the collector"
+        );
+        drop(pump);
     }
 }

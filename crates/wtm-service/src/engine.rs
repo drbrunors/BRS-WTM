@@ -175,6 +175,9 @@ fn load_config(path: &Path) -> anyhow::Result<(Config, Option<String>)> {
         Ok(c) => Ok((c, None)),
         Err(e) => {
             error!(error = %e, "config invalid; falling back to defaults (dry-run)");
+            wtm_sys::event_log::warn(&format!(
+                "BRSWTM: configuração inválida, usando padrões (dry run): {e}"
+            ));
             Ok((Config::default(), Some(e.to_string())))
         }
     }
@@ -367,8 +370,41 @@ pub fn run(paths: &Paths, tx: Sender<EngineMsg>, rx: &Receiver<EngineMsg>) -> an
     );
 
     let mut next_tick = Instant::now();
-    let mut next_store_alert = Instant::now() + Duration::from_secs(30);
     let mut store_alert_limit = wtm_core::store_alerts::RateLimit::default();
+    // Alertas em thread própria: o laço nunca espera disco, SMART ou saúde.
+    let alert_shared = shared.clone();
+    let alert_pump = wtm_core::store_alerts::AlertPump::start(Duration::from_secs(60), move || {
+        let alerts = alert_shared
+            .config
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .alerts
+            .clone();
+        let thresholds = wtm_core::store_alerts::AlertThresholds {
+            enabled: alerts.enabled,
+            disk_free_percent: alerts.disk_free_percent,
+            temp_celsius: alerts.temp_celsius,
+            cooldown_secs: alerts.cooldown_secs,
+        };
+        let temps: Vec<(String, f32)> = alert_shared
+            .hardware
+            .snapshot()
+            .sensors
+            .into_iter()
+            .filter(|s| s.kind == wtm_core::hardware::SensorKind::Temperature)
+            .filter_map(|s| {
+                s.value.map(|v| {
+                    let name = if s.device.is_empty() {
+                        s.name
+                    } else {
+                        format!("{} {}", s.device, s.name)
+                    };
+                    (name, v)
+                })
+            })
+            .collect();
+        wtm_core::store_alerts::collect_cheap(&thresholds, &temps)
+    });
     let started = (SystemTime::now(), Instant::now());
     'run: loop {
         // Serve control requests until the next sampling tick is due.
@@ -497,6 +533,9 @@ pub fn run(paths: &Paths, tx: Sender<EngineMsg>, rx: &Receiver<EngineMsg>) -> an
                     shared
                         .events
                         .warn(None, format!("config reload failed, keeping previous: {e}"));
+                    wtm_sys::event_log::warn(&format!(
+                        "BRSWTM: falha ao recarregar a configuração: {e}"
+                    ));
                     config_error = Some(e.to_string());
                 }
             }
@@ -536,19 +575,10 @@ pub fn run(paths: &Paths, tx: Sender<EngineMsg>, rx: &Receiver<EngineMsg>) -> an
             next_sweep = Instant::now() + TRACE_SWEEP_EVERY;
             stop_trace_orphans();
         }
-        if Instant::now() >= next_store_alert {
-            next_store_alert = Instant::now() + Duration::from_secs(60);
-            let thresholds = wtm_core::store_alerts::AlertThresholds {
-                enabled: config.alerts.enabled,
-                disk_free_percent: config.alerts.disk_free_percent,
-                temp_celsius: config.alerts.temp_celsius,
-                cooldown_secs: config.alerts.cooldown_secs,
-            };
-            let cooldown = Duration::from_secs(thresholds.cooldown_secs.max(60));
-            for alert in wtm_core::store_alerts::current(&thresholds) {
-                if store_alert_limit.allow(&alert.key, Instant::now(), cooldown) {
-                    shared.events.alert(None, alert.message);
-                }
+        let cooldown = Duration::from_secs(config.alerts.cooldown_secs.max(60));
+        for alert in alert_pump.take() {
+            if store_alert_limit.allow(&alert.key, Instant::now(), cooldown) {
+                shared.events.alert(None, alert.message);
             }
         }
         if let Some(h) = history.as_mut() {
@@ -701,6 +731,7 @@ pub fn run(paths: &Paths, tx: Sender<EngineMsg>, rx: &Receiver<EngineMsg>) -> an
     shared
         .events
         .info(None, "stopping; restoring all processes");
+    drop(alert_pump);
     shared.hardware.stop();
     executor.restore_all("service stopping");
     *shared
@@ -1616,6 +1647,24 @@ mod tests {
 
         // Nowhere to write the default config.
         assert!(load_config(Path::new("")).is_err());
+    }
+
+    #[test]
+    fn slow_alert_collector_does_not_delay_a_tick() {
+        let pump = wtm_core::store_alerts::AlertPump::start(Duration::from_secs(60), || {
+            std::thread::sleep(Duration::from_secs(2));
+            Vec::new()
+        });
+        let started = Instant::now();
+        for _ in 0..8 {
+            let _ = pump.take();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(
+            started.elapsed() < Duration::from_millis(400),
+            "the engine tick waited on the alert collector"
+        );
+        drop(pump);
     }
 
     fn temp_dir(test: &str) -> PathBuf {
