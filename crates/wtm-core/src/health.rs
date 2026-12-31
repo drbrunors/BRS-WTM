@@ -167,6 +167,16 @@ pub fn licensed_from_status(status: &str) -> Option<bool> {
     {
         return None;
     }
+    let lower = trimmed.to_lowercase();
+    if lower.contains("unlicensed")
+        || lower.contains("not licensed")
+        || lower.contains("notification")
+        || lower.contains("desativado")
+        || lower.contains("sem ativação")
+        || lower.contains("não ativado")
+    {
+        return Some(false);
+    }
     if trimmed.eq_ignore_ascii_case("Licensed")
         || trimmed.to_ascii_lowercase().contains("licensed")
         || trimmed.contains("ativado")
