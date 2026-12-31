@@ -1,6 +1,13 @@
 //! Relatório de saúde da máquina, com nota de 0 a 100.
 
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
+
+/// Tempo máximo de cada coletor lento.
+const COLLECTOR_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Faixa da nota.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,8 +66,11 @@ pub struct HealthReport {
 pub struct HealthInputs {
     pub volumes: Vec<VolumeHealth>,
     pub smart_failure: bool,
+    /// SMART não pôde ser lido a tempo.
+    pub smart_unknown: bool,
     pub defender_enabled: Option<bool>,
-    pub licensed: bool,
+    /// `None` quando a ativação não pôde ser verificada.
+    pub licensed: Option<bool>,
     pub pending_reboot: bool,
     pub ram_used_percent: f32,
     pub uptime_secs: u64,
@@ -93,14 +103,22 @@ pub fn score(inputs: &HealthInputs) -> (u8, HealthLevel, Vec<String>) {
     if inputs.smart_failure {
         score -= 30;
         reasons.push("Disco com falha preditiva SMART".into());
+    } else if inputs.smart_unknown {
+        reasons.push("SMART: não foi possível verificar".into());
     }
     if inputs.defender_enabled == Some(false) {
         score -= 15;
         reasons.push("Windows Defender desligado".into());
+    } else if inputs.defender_enabled.is_none() {
+        reasons.push("Defender: não foi possível verificar".into());
     }
-    if !inputs.licensed {
-        score -= 10;
-        reasons.push("Windows sem ativação".into());
+    match inputs.licensed {
+        Some(false) => {
+            score -= 10;
+            reasons.push("Windows sem ativação".into());
+        }
+        None => reasons.push("Ativação: não foi possível verificar".into()),
+        Some(true) => {}
     }
     if inputs.pending_reboot {
         score -= 5;
@@ -129,22 +147,63 @@ pub fn score(inputs: &HealthInputs) -> (u8, HealthLevel, Vec<String>) {
     (score, level, reasons)
 }
 
-/// Coleta o relatório nesta máquina.
+fn with_timeout<T: Send + 'static>(
+    timeout: Duration,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = tx.send(work());
+    });
+    rx.recv_timeout(timeout).ok()
+}
+
+/// Interpreta o texto de ativação. Desconhecido não é "sem ativação".
+pub fn licensed_from_status(status: &str) -> Option<bool> {
+    let trimmed = status.trim();
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("Unknown")
+        || trimmed.to_ascii_lowercase().contains("não foi possível")
+    {
+        return None;
+    }
+    if trimmed.eq_ignore_ascii_case("Licensed")
+        || trimmed.to_ascii_lowercase().contains("licensed")
+        || trimmed.contains("ativado")
+        || trimmed == "1"
+    {
+        return Some(true);
+    }
+    Some(false)
+}
+
+/// Coleta o relatório nesta máquina. Os coletores lentos correm juntos.
 pub fn collect() -> HealthReport {
     let volumes = fixed_volumes();
-    let smart = smart_status();
-    let defender = defender_realtime();
-    let activation = crate::sys_tools::activation_status();
-    let licensed = activation.eq_ignore_ascii_case("Licensed")
-        || activation.to_ascii_lowercase().contains("licensed")
-        || activation.contains("ativado")
-        || activation == "1";
     let ram = ram_used_percent();
     let uptime = crate::sys_tools::uptime_secs();
     let pending = pending_reboot();
+
+    let smart_h = thread::spawn(|| with_timeout(COLLECTOR_TIMEOUT, smart_status));
+    let defender_h = thread::spawn(|| with_timeout(COLLECTOR_TIMEOUT, defender_realtime));
+    let activation_h =
+        thread::spawn(|| with_timeout(COLLECTOR_TIMEOUT, crate::sys_tools::activation_status));
+
+    let smart = smart_h.join().ok().flatten();
+    let defender = defender_h.join().ok().flatten().flatten();
+    let activation = activation_h
+        .join()
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "não foi possível verificar".into());
+    let licensed = licensed_from_status(&activation);
+    let smart_unknown = smart.is_none();
+    let smart = smart.unwrap_or_default();
+
     let inputs = HealthInputs {
         volumes: volumes.clone(),
         smart_failure: smart.iter().any(|s| s.predict_failure),
+        smart_unknown,
         defender_enabled: defender,
         licensed,
         pending_reboot: pending,
@@ -189,83 +248,52 @@ fn ram_used_percent() -> f32 {
         .unwrap_or(0.0)
 }
 
-fn smart_status() -> Vec<SmartHealth> {
-    let mut out = Vec::new();
-    if let Ok(report) = crate::devices::collect() {
-        for device in report
-            .devices
-            .into_iter()
-            .filter(|d| d.kind.eq_ignore_ascii_case("disk"))
-        {
-            let status = device
-                .fields
-                .iter()
-                .find(|f| {
-                    let n = f.name.to_ascii_lowercase();
-                    n.contains("health") || n.contains("status")
-                })
-                .map(|f| f.value.clone())
-                .unwrap_or_else(|| "desconhecido".into());
-            let predict = {
-                let s = status.to_ascii_lowercase();
-                s.contains("fail")
-                    || s.contains("pred")
-                    || s.contains("unhealthy")
-                    || s.contains("caution")
-                    || !device.warning.is_empty()
-            };
-            out.push(SmartHealth {
-                name: device.name,
-                predict_failure: predict,
-                status,
-            });
-        }
-    }
-    if out.is_empty()
-        && let Ok((text, _)) = crate::sys_tools::run_powershell(
-            "Get-PhysicalDisk | Select-Object FriendlyName, HealthStatus | ConvertTo-Json -Compress",
-            std::time::Duration::from_secs(20),
-        )
-        && let Ok(value) = serde_json::from_str::<serde_json::Value>(&text)
-    {
-        let items = match value {
-            serde_json::Value::Array(a) => a,
-            other => vec![other],
-        };
-        for item in items {
-            let name = item
-                .get("FriendlyName")
-                .and_then(|v| v.as_str())
-                .unwrap_or("disco")
-                .to_owned();
-            let status = item
-                .get("HealthStatus")
-                .and_then(|v| v.as_str())
-                .unwrap_or("Unknown")
-                .to_owned();
-            let predict = !status.eq_ignore_ascii_case("Healthy");
-            out.push(SmartHealth {
-                name,
-                predict_failure: predict,
-                status,
-            });
-        }
-    }
-    out
+/// SMART rápido: IOCTL de falha preditiva e log NVMe, sem WMI.
+pub fn smart_status() -> Vec<SmartHealth> {
+    wtm_sys::physical_disk::predictive_status()
+        .into_iter()
+        .map(|(_, name, predict_failure)| SmartHealth {
+            name,
+            predict_failure,
+            status: if predict_failure {
+                "falha preditiva".into()
+            } else {
+                "ok".into()
+            },
+        })
+        .collect()
 }
 
 fn defender_realtime() -> Option<bool> {
-    if let Ok((text, _)) = crate::sys_tools::run_powershell(
-        "try { (Get-MpComputerStatus).RealTimeProtectionEnabled } catch { '' }",
-        std::time::Duration::from_secs(15),
+    use winreg::RegKey;
+    use winreg::enums::HKEY_LOCAL_MACHINE;
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    let disabled = |path: &str, name: &str| {
+        hklm.open_subkey(path)
+            .ok()
+            .and_then(|k| k.get_value::<u32, _>(name).ok())
+            .is_some_and(|v| v != 0)
+    };
+    if disabled(
+        r"SOFTWARE\Policies\Microsoft\Windows Defender",
+        "DisableAntiSpyware",
+    ) || disabled(
+        r"SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection",
+        "DisableRealtimeMonitoring",
+    ) || disabled(
+        r"SOFTWARE\Microsoft\Windows Defender\Real-Time Protection",
+        "DisableRealtimeMonitoring",
     ) {
-        let t = text.trim();
-        if t.eq_ignore_ascii_case("true") {
-            return Some(true);
-        }
-        if t.eq_ignore_ascii_case("false") {
-            return Some(false);
-        }
+        return Some(false);
+    }
+    if hklm
+        .open_subkey(r"SOFTWARE\Microsoft\Windows Defender")
+        .is_ok()
+        || hklm
+            .open_subkey(r"SOFTWARE\Microsoft\Windows Defender\Real-Time Protection")
+            .is_ok()
+    {
+        return Some(true);
     }
     None
 }
@@ -313,17 +341,22 @@ mod tests {
         }
     }
 
-    #[test]
-    fn healthy_machine_scores_green() {
-        let (score, level, reasons) = score(&HealthInputs {
+    fn healthy() -> HealthInputs {
+        HealthInputs {
             volumes: vec![vol("C:\\", 40.0)],
             smart_failure: false,
+            smart_unknown: false,
             defender_enabled: Some(true),
-            licensed: true,
+            licensed: Some(true),
             pending_reboot: false,
             ram_used_percent: 40.0,
             uptime_secs: 3600,
-        });
+        }
+    }
+
+    #[test]
+    fn healthy_machine_scores_green() {
+        let (score, level, reasons) = score(&healthy());
         assert_eq!(score, 100);
         assert_eq!(level, HealthLevel::Green);
         assert_eq!(reasons, vec!["Nenhum problema encontrado"]);
@@ -334,8 +367,9 @@ mod tests {
         let (score, level, reasons) = score(&HealthInputs {
             volumes: vec![vol("C:\\", 5.0)],
             smart_failure: true,
+            smart_unknown: false,
             defender_enabled: Some(false),
-            licensed: false,
+            licensed: Some(false),
             pending_reboot: true,
             ram_used_percent: 95.0,
             uptime_secs: 40 * 24 * 3600,
@@ -350,14 +384,38 @@ mod tests {
     fn twenty_percent_free_is_yellow_warning() {
         let (score, level, _) = score(&HealthInputs {
             volumes: vec![vol("D:\\", 15.0)],
-            smart_failure: false,
-            defender_enabled: Some(true),
-            licensed: true,
-            pending_reboot: false,
-            ram_used_percent: 10.0,
-            uptime_secs: 10,
+            ..healthy()
         });
         assert_eq!(score, 90);
         assert_eq!(level, HealthLevel::Green);
+    }
+
+    #[test]
+    fn unknown_activation_is_not_unlicensed() {
+        assert_eq!(licensed_from_status("Licensed"), Some(true));
+        assert_eq!(licensed_from_status("Unknown"), None);
+        assert_eq!(licensed_from_status("não foi possível verificar"), None);
+        assert_eq!(licensed_from_status("Unlicensed"), Some(false));
+        let (score, _, reasons) = score(&HealthInputs {
+            licensed: None,
+            ..healthy()
+        });
+        assert_eq!(score, 100);
+        assert!(
+            reasons
+                .iter()
+                .any(|r| r.contains("não foi possível verificar"))
+        );
+        assert!(!reasons.iter().any(|r| r.contains("sem ativação")));
+    }
+
+    #[test]
+    fn timed_out_smart_is_not_a_failure() {
+        let (score, _, reasons) = score(&HealthInputs {
+            smart_unknown: true,
+            ..healthy()
+        });
+        assert_eq!(score, 100);
+        assert!(reasons.iter().any(|r| r.contains("SMART")));
     }
 }
