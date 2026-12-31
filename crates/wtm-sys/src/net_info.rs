@@ -7,17 +7,18 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 
 use windows::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, HANDLE};
 use windows::Win32::NetworkManagement::IpHelper::{
-    ConvertInterfaceGuidToLuid, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER,
-    GAA_FLAG_SKIP_MULTICAST, GetAdaptersAddresses, IP_ADAPTER_ADDRESSES_LH,
+    ConvertInterfaceGuidToLuid, GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST,
+    GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, GetAdaptersAddresses,
+    IF_TYPE_SOFTWARE_LOOPBACK, IP_ADAPTER_ADDRESSES_LH,
 };
-use windows::Win32::NetworkManagement::Ndis::NET_LUID_LH;
+use windows::Win32::NetworkManagement::Ndis::{IfOperStatusUp, NET_LUID_LH};
 use windows::Win32::NetworkManagement::WiFi::{
     WLAN_CONNECTION_ATTRIBUTES, WLAN_INTERFACE_INFO_LIST, WlanCloseHandle, WlanEnumInterfaces,
     WlanFreeMemory, WlanOpenHandle, WlanQueryInterface, wlan_interface_state_connected,
     wlan_intf_opcode_current_connection,
 };
 use windows::Win32::Networking::WinSock::{
-    AF_INET, AF_INET6, AF_UNSPEC, SOCKADDR_IN, SOCKADDR_IN6,
+    AF_INET, AF_INET6, AF_UNSPEC, SOCKADDR_IN, SOCKADDR_IN6, SOCKET_ADDRESS,
 };
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -132,6 +133,110 @@ pub fn addresses() -> crate::Result<Vec<Addresses>> {
         return Ok(out);
     }
     Ok(Vec::new())
+}
+
+fn sockaddr_ip(address: SOCKET_ADDRESS) -> Option<String> {
+    let sockaddr = address.lpSockaddr;
+    let len = usize::try_from(address.iSockaddrLength).unwrap_or(0);
+    if sockaddr.is_null() {
+        return None;
+    }
+    // SAFETY: the address is `len` bytes long; its family says which
+    // structure it is.
+    let family = unsafe { (*sockaddr).sa_family };
+    if family == AF_INET && len >= size_of::<SOCKADDR_IN>() {
+        // SAFETY: an AF_INET address of full size.
+        let v4 = unsafe { &*sockaddr.cast::<SOCKADDR_IN>() };
+        // SAFETY: plain integer view of the address union.
+        let raw = unsafe { v4.sin_addr.S_un.S_addr };
+        let ip = Ipv4Addr::from(u32::from_be(raw));
+        if ip.is_unspecified() {
+            return None;
+        }
+        return Some(ip.to_string());
+    }
+    if family == AF_INET6 && len >= size_of::<SOCKADDR_IN6>() {
+        // SAFETY: an AF_INET6 address of full size.
+        let v6 = unsafe { &*sockaddr.cast::<SOCKADDR_IN6>() };
+        // SAFETY: plain byte view of the address union.
+        let ip = Ipv6Addr::from(unsafe { v6.sin6_addr.u.Byte });
+        if ip.is_unspecified() {
+            return None;
+        }
+        return Some(ip.to_string());
+    }
+    None
+}
+
+/// Gateways e servidores DNS dos adaptadores ativos que têm rota padrão.
+pub fn gateways_and_dns() -> (Vec<String>, Vec<String>) {
+    let flags = GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST;
+    let mut size = 16 * 1024u32;
+    let mut gateways = Vec::new();
+    let mut dns = Vec::new();
+    for _ in 0..3 {
+        if size > MAX_LIST_BYTES {
+            break;
+        }
+        let mut buf = vec![0u64; (size as usize).div_ceil(8)];
+        let first = buf.as_mut_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
+        // SAFETY: `buf` is writable for `size` bytes.
+        let status = unsafe {
+            GetAdaptersAddresses(u32::from(AF_UNSPEC.0), flags, None, Some(first), &mut size)
+        };
+        if status == ERROR_BUFFER_OVERFLOW.0 {
+            continue;
+        }
+        if status != 0 {
+            return (Vec::new(), Vec::new());
+        }
+        let mut entry = first.cast_const();
+        let mut seen = 0;
+        while !entry.is_null() && seen < MAX_ITEMS {
+            seen += 1;
+            // SAFETY: the API linked its entries inside `buf`, alive here.
+            let a = unsafe { &*entry };
+            entry = a.Next.cast_const();
+            if a.OperStatus != IfOperStatusUp || a.IfType == IF_TYPE_SOFTWARE_LOOPBACK {
+                continue;
+            }
+            let mut adapter_gateways = Vec::new();
+            let mut gateway = a.FirstGatewayAddress.cast_const();
+            let mut hops = 0;
+            while !gateway.is_null() && hops < MAX_ITEMS {
+                hops += 1;
+                // SAFETY: as above.
+                let g = unsafe { &*gateway };
+                if let Some(ip) = sockaddr_ip(g.Address) {
+                    adapter_gateways.push(ip);
+                }
+                gateway = g.Next.cast_const();
+            }
+            if adapter_gateways.is_empty() {
+                continue;
+            }
+            for ip in adapter_gateways {
+                if !gateways.contains(&ip) {
+                    gateways.push(ip);
+                }
+            }
+            let mut server = a.FirstDnsServerAddress.cast_const();
+            hops = 0;
+            while !server.is_null() && hops < MAX_ITEMS {
+                hops += 1;
+                // SAFETY: as above.
+                let d = unsafe { &*server };
+                if let Some(ip) = sockaddr_ip(d.Address)
+                    && !dns.contains(&ip)
+                {
+                    dns.push(ip);
+                }
+                server = d.Next.cast_const();
+            }
+        }
+        return (gateways, dns);
+    }
+    (Vec::new(), Vec::new())
 }
 
 /// The network a Wi-Fi adapter is connected to.
