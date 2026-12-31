@@ -9,8 +9,9 @@ use std::os::windows::io::AsRawHandle;
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::IO::DeviceIoControl;
 use windows::Win32::System::Ioctl::{
-    IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, IOCTL_STORAGE_QUERY_PROPERTY, PropertyStandardQuery,
-    StorageDeviceProperty, StorageDeviceSeekPenaltyProperty, StorageDeviceTemperatureProperty,
+    IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, IOCTL_STORAGE_PREDICT_FAILURE, IOCTL_STORAGE_QUERY_PROPERTY,
+    PropertyStandardQuery, STORAGE_PREDICT_FAILURE, StorageDeviceProperty,
+    StorageDeviceSeekPenaltyProperty, StorageDeviceTemperatureProperty,
 };
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -186,6 +187,58 @@ pub fn read(number: u32) -> Result<PhysicalDisk, String> {
             .filter(|s| *s > 0);
     }
     Ok(disk)
+}
+
+/// Falha preditiva SMART de `\\.\PhysicalDrive{number}`, via IOCTL.
+/// `Ok(true)` quando o driver marca o disco para troca.
+pub fn predict_failure(number: u32) -> Result<bool, String> {
+    let file = open(number)?;
+    let handle = HANDLE(file.as_raw_handle());
+    let mut buf = [0u64; (size_of::<STORAGE_PREDICT_FAILURE>()).div_ceil(8)];
+    let mut returned = 0u32;
+    // SAFETY: `handle` is live; the output buffer is writable for its size
+    // and the call is METHOD_BUFFERED with no input.
+    unsafe {
+        DeviceIoControl(
+            handle,
+            IOCTL_STORAGE_PREDICT_FAILURE,
+            None,
+            0,
+            Some(buf.as_mut_ptr().cast()),
+            size_of_val(&buf) as u32,
+            Some(&mut returned),
+            None,
+        )
+    }
+    .map_err(|e| e.to_string())?;
+    let data = bytes(&buf, returned as usize);
+    let flag = data
+        .get(..4)
+        .and_then(|b| b.try_into().ok())
+        .map(u32::from_le_bytes)
+        .ok_or_else(|| "SMART predict reply too short".to_string())?;
+    Ok(flag != 0)
+}
+
+/// Estado preditivo dos discos físicos 0..16, só com IOCTL.
+pub fn predictive_status() -> Vec<(u32, String, bool)> {
+    let mut out = Vec::new();
+    for number in 0..16 {
+        let Ok(disk) = read(number) else {
+            continue;
+        };
+        let mut fail = predict_failure(number).unwrap_or(false);
+        if let Ok(health) = crate::nvme_health::read(number) {
+            fail |= health.critical != 0;
+        }
+        let name = if disk.model.is_empty() {
+            format!("PhysicalDrive{number}")
+        } else {
+            disk.model
+        };
+        out.push((number, name, fail));
+    }
+    out
 }
 
 /// A NUL-terminated ASCII string at `offset` of a descriptor; 0 is none.
