@@ -445,7 +445,7 @@ pub fn text_color(ui: &Ui, color: Color32) -> Color32 {
                 4.5,
             );
         }
-        if color == CORAL {
+        let lifted = if color == CORAL {
             CORAL_SOFT
         } else {
             Color32::from_rgb(
@@ -453,7 +453,13 @@ pub fn text_color(ui: &Ui, color: Color32) -> Color32 {
                 color.g().saturating_add(16),
                 color.b().saturating_add(16),
             )
-        }
+        };
+        ensure_contrast(
+            lifted,
+            &[ui.visuals().panel_fill, card_fill(ui)],
+            Color32::WHITE,
+            4.5,
+        )
     } else {
         Color32::from_rgb(
             (u16::from(color.r()) * 3 / 5) as u8,

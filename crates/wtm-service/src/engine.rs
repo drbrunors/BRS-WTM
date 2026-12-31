@@ -1334,6 +1334,11 @@ mod tests {
             block_debugger: Some("blocked-test --blocked".into()),
             ..Paths::under(&dir)
         };
+        assert_ne!(
+            paths.pipe.as_str(),
+            wtm_ipc::PIPE_NAME,
+            "the test must not use the installed service pipe"
+        );
         let hkcu = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
         let blocked = || {
             hkcu.open_subkey(&block_key)
@@ -1408,7 +1413,7 @@ mod tests {
         let count: usize = alert.message.split(' ').next().unwrap().parse().unwrap();
         assert!((10..=12).contains(&count), "{alert:?}");
         assert!(
-            alert.message.contains("started by wtm_service"),
+            alert.message.contains("started by brswtm_service"),
             "{alert:?}"
         );
         drop(copies);

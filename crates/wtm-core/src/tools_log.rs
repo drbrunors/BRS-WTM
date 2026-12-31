@@ -76,14 +76,21 @@ pub fn rotate_if_needed_with(path: &Path, max_bytes: u64, keep: usize) -> std::i
     }
     let oldest = rotated_path(path, keep - 1);
     let _ = fs::remove_file(&oldest);
-    for i in (1..keep).rev() {
+    // `i` starts at 2: index 0 is the live file, moved only after the
+    // older generations have shifted. Renaming it here made the final
+    // rename fail with NotFound, and Windows rename refuses an existing
+    // destination.
+    for i in (2..keep).rev() {
         let from = rotated_path(path, i - 1);
         let to = rotated_path(path, i);
         if from.exists() {
-            let _ = fs::rename(&from, &to);
+            let _ = fs::remove_file(&to);
+            fs::rename(&from, &to)?;
         }
     }
-    fs::rename(path, rotated_path(path, 1))?;
+    let first = rotated_path(path, 1);
+    let _ = fs::remove_file(&first);
+    fs::rename(path, first)?;
     Ok(())
 }
 
