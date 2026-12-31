@@ -117,6 +117,22 @@ impl View {
         let modal = egui::Modal::new(modal_id()).frame(frame).show(ctx, |ui| {
             ui.set_width(width);
             ui.horizontal_wrapped(|ui| {
+                let id = egui::Id::unique("setup-logo");
+                let logo = ui
+                    .data(|d| d.get_temp::<egui::TextureHandle>(id))
+                    .unwrap_or_else(|| {
+                        let texture = ui.ctx().load_texture(
+                            "setup-logo",
+                            egui::ColorImage::from_rgba_unmultiplied(
+                                [64, 64],
+                                &crate::logo::rgba(64),
+                            ),
+                            egui::TextureOptions::LINEAR,
+                        );
+                        ui.data_mut(|d| d.insert_temp(id, texture.clone()));
+                        texture
+                    });
+                ui.add(egui::Image::new(&logo).fit_to_exact_size(egui::vec2(64.0, 64.0)));
                 ui.heading(i18n::tr(match session.reason {
                     Reason::FirstRun => "Welcome to BRS WTM",
                     Reason::Manual => "Quick setup",
@@ -233,7 +249,7 @@ fn navigation(ui: &mut Ui, step: usize, return_to_review: bool) -> (bool, bool, 
 
 fn step_name(step: usize) -> &'static str {
     match step {
-        0 => "Language",
+        0 => "What you do on this PC",
         1 => "Display and accessibility",
         2 => "Process workspace",
         3 => "Window behavior",
@@ -245,6 +261,12 @@ fn body(ui: &mut Ui, session: &mut Session) {
     let d = &mut session.draft;
     match session.step {
         0 => {
+            ui.label(i18n::tr("What you do on this PC"));
+            ui.horizontal_wrapped(|ui| {
+                for (label, _) in [("Overview", 0), ("Processes", 1), ("System tools", 2)] {
+                    let _ = ui.button(i18n::tr(label));
+                }
+            });
             ui.label(i18n::tr(
                 "Understand your PC, inspect changes and keep important work responsive.",
             ));
@@ -389,7 +411,7 @@ fn body(ui: &mut Ui, session: &mut Session) {
                 Mode::Hidden => "Hide inspector",
             });
             let mut edit = None;
-            if review_group(ui, 0, "Language", d.language.name(), &[]) {
+            if review_group(ui, 0, "What you do on this PC", d.language.name(), &[]) {
                 edit = Some(0);
             }
             if review_group(

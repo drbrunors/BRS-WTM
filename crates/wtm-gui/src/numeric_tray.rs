@@ -57,14 +57,14 @@ pub fn refresh_due(
                 >= std::time::Duration::from_secs(seconds.clamp(1, 30))
         })
 }
-const COLORS: [[u8; 3]; 3] = [[90, 180, 245], [183, 145, 245], [242, 187, 76]];
+const COLORS: [[u8; 3]; 3] = [[43, 179, 168], [224, 161, 6], [226, 91, 69]];
 
 /// No font or native handle allocations. Three fixed-width bitmap digits fit
 /// at 100%, including CPU=100. The solid badge works on both taskbar palettes.
 pub fn rgba(kind: usize, value: Option<i16>) -> Vec<u8> {
     let mut pixels = vec![0; SIZE * SIZE * 4];
     for pixel in pixels.as_chunks_mut::<4>().0 {
-        pixel.copy_from_slice(&[18, 25, 33, 255]);
+        pixel.copy_from_slice(&[8, 50, 70, 255]);
     }
     let text = value
         .filter(|v| (-99..=199).contains(v))

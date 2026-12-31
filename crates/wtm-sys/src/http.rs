@@ -1,6 +1,6 @@
 //! Minimal HTTPS / HTTP GET and POST through WinHTTP (system proxy,
 //! redirects followed), and SHA-256 through CNG, for update checks,
-//! downloads, the Telegram bot and AI provider calls ([`call`]: extra
+//! downloads and authenticated calls ([`call`]: extra
 //! headers, redirects refused so credentials never follow one).
 
 use core::ffi::c_void;

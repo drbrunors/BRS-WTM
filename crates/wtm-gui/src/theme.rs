@@ -8,8 +8,28 @@ use eframe::egui::{
     epaint,
 };
 
-/// The logo's orange.
-pub const ACCENT: Color32 = Color32::from_rgb(222, 120, 60);
+/// Verde-água BRS, accent of the product mark.
+pub const ACCENT: Color32 = Color32::from_rgb(43, 179, 168);
+/// Petróleo alto.
+pub const PETROL_HIGH: Color32 = Color32::from_rgb(14, 79, 108);
+/// Petróleo.
+pub const PETROL: Color32 = Color32::from_rgb(8, 50, 70);
+/// Tela do ícone.
+pub const SCREEN: Color32 = Color32::from_rgb(6, 37, 50);
+/// Canvas escuro.
+pub const PETROL_CANVAS: Color32 = Color32::from_rgb(10, 42, 56);
+/// Cartão.
+pub const PETROL_CARD: Color32 = Color32::from_rgb(14, 58, 76);
+/// Creme.
+pub const CREAM: Color32 = Color32::from_rgb(244, 239, 228);
+/// Verde-água para texto no tema claro.
+pub const TEAL_INK: Color32 = Color32::from_rgb(14, 111, 104);
+/// Amarelo de aviso.
+pub const AMBER: Color32 = Color32::from_rgb(224, 161, 6);
+/// Coral crítico.
+pub const CORAL: Color32 = Color32::from_rgb(226, 91, 69);
+/// Coral claro para texto pequeno no escuro.
+pub const CORAL_SOFT: Color32 = Color32::from_rgb(242, 154, 140);
 
 thread_local! {
     static FRAPPE_HUES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -55,8 +75,8 @@ hues! {
     disk_read: Color32::from_rgb(90, 160, 60), frappe::SAPPHIRE;
     disk_write: Color32::from_rgb(220, 90, 90), frappe::MAROON;
     good: Color32::from_rgb(80, 180, 100), frappe::GREEN;
-    warn: Color32::from_rgb(230, 140, 40), frappe::YELLOW;
-    bad: Color32::from_rgb(220, 70, 70), frappe::RED;
+    warn: AMBER, frappe::YELLOW;
+    bad: CORAL, frappe::RED;
 }
 
 /// Theme choice shown in Settings. OLED uses egui's dark mode with true-black
@@ -104,7 +124,7 @@ impl AppTheme {
         match self {
             Self::System => "System",
             Self::Light => "Light",
-            Self::Dark => "Dark",
+            Self::Dark => "BRS petróleo",
             Self::Oled => "OLED",
             Self::Frappe => "Catppuccin Frappé",
         }
@@ -202,7 +222,7 @@ impl AccentChoice {
 
     pub fn label_key(self) -> &'static str {
         match self {
-            Self::Default => "Rust orange",
+            Self::Default => "BRS teal",
             Self::System => "Windows accent",
             Self::Blue => "Blue",
             Self::Teal => "Teal",
@@ -310,25 +330,25 @@ fn ensure_contrast(
 }
 
 // Shared by the renderer and the link contrast calculation.
-const DARK_CANVAS: Color32 = Color32::from_rgb(18, 22, 30);
-const DARK_CARD: Color32 = Color32::from_rgb(29, 35, 46);
-const LIGHT_CANVAS: Color32 = Color32::from_rgb(241, 244, 249);
+const DARK_CANVAS: Color32 = PETROL_CANVAS;
+const DARK_CARD: Color32 = PETROL_CARD;
+const LIGHT_CANVAS: Color32 = CREAM;
 
 fn selection_bg(accent: Color32, dark: bool, oled: bool) -> Color32 {
     if oled {
         if accent == ACCENT {
-            Color32::from_rgb(64, 32, 16)
+            Color32::from_rgb(12, 62, 68)
         } else {
             blend_color(Color32::BLACK, accent, 0.22)
         }
     } else if dark {
         if accent == ACCENT {
-            Color32::from_rgb(55, 40, 34)
+            Color32::from_rgb(16, 72, 78)
         } else {
             blend_color(DARK_CANVAS, accent, 0.16)
         }
     } else if accent == ACCENT {
-        Color32::from_rgb(255, 241, 228)
+        Color32::from_rgb(214, 236, 232)
     } else {
         blend_color(Color32::WHITE, accent, 0.12)
     }
@@ -344,7 +364,7 @@ fn hyperlink_color(accent: Color32, dark: bool, oled: bool) -> Color32 {
         ensure_contrast(accent, &surfaces, Color32::WHITE, 4.5)
     } else {
         let base = if accent == ACCENT {
-            Color32::from_rgb(157, 67, 20)
+            TEAL_INK
         } else {
             blend_color(Color32::BLACK, accent, 0.65)
         };
@@ -355,9 +375,9 @@ fn hyperlink_color(accent: Color32, dark: bool, oled: bool) -> Color32 {
 fn primary_action_fills(accent: Color32) -> (Color32, Color32, Color32, Color32) {
     if accent == ACCENT {
         return (
-            Color32::from_rgb(153, 71, 31),
-            Color32::from_rgb(175, 83, 35),
-            Color32::from_rgb(132, 58, 25),
+            Color32::from_rgb(14, 111, 104),
+            Color32::from_rgb(18, 128, 120),
+            Color32::from_rgb(10, 92, 86),
             Color32::WHITE,
         );
     }
@@ -425,11 +445,15 @@ pub fn text_color(ui: &Ui, color: Color32) -> Color32 {
                 4.5,
             );
         }
-        Color32::from_rgb(
-            color.r().saturating_add(16),
-            color.g().saturating_add(16),
-            color.b().saturating_add(16),
-        )
+        if color == CORAL {
+            CORAL_SOFT
+        } else {
+            Color32::from_rgb(
+                color.r().saturating_add(16),
+                color.g().saturating_add(16),
+                color.b().saturating_add(16),
+            )
+        }
     } else {
         Color32::from_rgb(
             (u16::from(color.r()) * 3 / 5) as u8,
@@ -654,14 +678,14 @@ pub fn apply(ctx: &egui::Context) {
             if dark {
                 v.panel_fill = DARK_CANVAS;
                 v.window_fill = DARK_CARD;
-                v.extreme_bg_color = Color32::from_rgb(16, 19, 25);
-                v.faint_bg_color = Color32::from_rgb(38, 44, 55);
-                v.widgets.noninteractive.fg_stroke.color = Color32::from_rgb(221, 227, 236);
-                v.widgets.noninteractive.bg_stroke.color = Color32::from_rgb(58, 58, 58);
-                v.weak_text_color = Some(Color32::from_rgb(161, 173, 192));
+                v.extreme_bg_color = SCREEN;
+                v.faint_bg_color = PETROL;
+                v.widgets.noninteractive.fg_stroke.color = CREAM;
+                v.widgets.noninteractive.bg_stroke.color = PETROL_HIGH;
+                v.weak_text_color = Some(Color32::from_rgb(196, 214, 210));
             } else {
                 v.panel_fill = LIGHT_CANVAS;
-                v.window_fill = Color32::WHITE;
+                v.window_fill = CREAM;
                 v.extreme_bg_color = Color32::WHITE;
                 v.faint_bg_color = Color32::from_rgb(245, 245, 245);
                 v.widgets.noninteractive.fg_stroke.color = Color32::from_rgb(30, 40, 56);
@@ -3124,12 +3148,12 @@ mod tests {
             assert_eq!(style.visuals.dark_mode, theme == Theme::Dark);
             assert!(style.visuals.hyperlink_color.is_opaque());
             if theme == Theme::Dark {
-                assert_eq!(style.visuals.hyperlink_color, ACCENT);
-            } else {
                 assert!(
-                    style.visuals.hyperlink_color.r() < ACCENT.r(),
-                    "links use a darker orange on white"
+                    contrast_ratio(style.visuals.hyperlink_color, PETROL_CANVAS) >= 4.5,
+                    "dark links stay readable on petrol"
                 );
+            } else {
+                assert_eq!(style.visuals.hyperlink_color, TEAL_INK);
             }
         }
     }
@@ -3205,9 +3229,20 @@ mod tests {
         h.run_steps(2);
         assert_eq!(AccentChoice::load(&h.ctx), AccentChoice::System);
 
-        h.get_by_label("Rust orange").click();
+        h.get_by_label("BRS teal").click();
         h.run_steps(2);
         assert_eq!(AccentChoice::load(&h.ctx), AccentChoice::Default);
+    }
+
+    #[test]
+    fn brs_palette_meets_contrast() {
+        assert!(contrast_ratio(CREAM, PETROL_CANVAS) >= 4.5);
+        assert!(contrast_ratio(CREAM, PETROL_CARD) >= 4.5);
+        assert!(contrast_ratio(CREAM, PETROL) >= 4.5);
+        assert!(contrast_ratio(TEAL_INK, CREAM) >= 4.5);
+        assert!(contrast_ratio(TEAL_INK, Color32::WHITE) >= 4.5);
+        assert!(contrast_ratio(CORAL_SOFT, PETROL_CANVAS) >= 4.5);
+        assert!(contrast_ratio(ACCENT, PETROL_CANVAS) >= 3.0);
     }
 
     #[test]

@@ -225,7 +225,7 @@ fn command_patterns(text: &str) -> String {
     out
 }
 
-/// Masks a Telegram bot token in a URL path (`/bot123:abc/`) and the
+/// Masks a bot token in a URL path (`/bot123:abc/`) and the
 /// values of `key=`, `token=` and similar query parameters.
 fn secret_urls(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -570,7 +570,7 @@ fn build_with(input: &Input<'_>, options: Options, account: Account) -> String {
     line("");
     line("== Not included ==");
     line(
-        "config.toml, telegram.toml and ai.toml; secrets and keys; command lines; \
+        "config.toml; secrets and keys; command lines; \
          environment variables; window titles; container logs; the account name.",
     );
     s
@@ -871,7 +871,7 @@ mod tests {
             event(
                 EventLevel::Warn,
                 None,
-                "Telegram failed: https://api.telegram.org/bot123456:AAH-secretToken/getUpdates",
+                "request failed: https://example.test/bot123456:AAH-secretToken/getUpdates",
             ),
             event(
                 EventLevel::Error,

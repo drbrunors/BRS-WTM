@@ -26,6 +26,7 @@ pub enum Icon {
     Network,
     Ports,
     Toolkit,
+    SystemTools,
     About,
     Power,
     LiveMap,
@@ -232,6 +233,12 @@ fn paint(ui: &Ui, rect: Rect, icon: Icon, color: Color32) {
             box_at(2.0, 6.0, 15.0, 11.0);
             line(&[(6.5, 6.0), (6.5, 3.0), (12.5, 3.0), (12.5, 6.0)]);
             line(&[(2.0, 10.5), (17.0, 10.5)]);
+        }
+        Icon::SystemTools => {
+            box_at(3.0, 3.0, 13.0, 10.0);
+            line(&[(6.0, 16.0), (13.0, 16.0)]);
+            line(&[(9.5, 13.0), (9.5, 16.0)]);
+            line(&[(6.0, 7.0), (8.5, 9.5), (13.0, 5.5)]);
         }
         Icon::About => {
             circle(9.5, 9.5, 7.5);
