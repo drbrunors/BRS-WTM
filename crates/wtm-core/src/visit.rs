@@ -117,9 +117,14 @@ pub fn markdown(report: &VisitReport) -> String {
     }
     out.push_str("\n## Rede\n\n");
     for ping in &report.network.pings {
+        let label = if ping.role.is_empty() {
+            ping.target.clone()
+        } else {
+            format!("{} {}", ping.role, ping.target)
+        };
         out.push_str(&format!(
             "- {}: {} {}\n",
-            ping.target,
+            label,
             if ping.ok { "ok" } else { "falhou" },
             ping.latency_ms
                 .map(|ms| format!("{ms:.0} ms"))

@@ -164,11 +164,16 @@ impl Panel {
                 } else {
                     crate::theme::bad()
                 };
+                let label = if ping.role.is_empty() {
+                    ping.target.clone()
+                } else {
+                    format!("{} {}", ping.role, ping.target)
+                };
                 ui.colored_label(
                     color,
                     format!(
                         "{}  {}",
-                        ping.target,
+                        label,
                         ping.latency_ms
                             .map(|ms| format!("{ms:.0} ms"))
                             .unwrap_or_else(|| ping.detail.clone())

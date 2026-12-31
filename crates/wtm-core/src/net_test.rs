@@ -9,6 +9,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PingResult {
     pub target: String,
+    /// Rótulo (`gateway`, `DNS da rede`) quando o alvo é da rede local.
+    #[serde(default)]
+    pub role: String,
     pub ok: bool,
     pub latency_ms: Option<f32>,
     pub detail: String,
@@ -84,6 +87,7 @@ pub fn ping_host(target: &str) -> PingResult {
             let ok = ping_succeeded(&text);
             PingResult {
                 target: target.to_owned(),
+                role: String::new(),
                 ok,
                 latency_ms: parse_ping_latency(&text),
                 detail: text
@@ -96,6 +100,7 @@ pub fn ping_host(target: &str) -> PingResult {
         }
         Err(e) => PingResult {
             target: target.to_owned(),
+            role: String::new(),
             ok: false,
             latency_ms: None,
             detail: format!("{e} ({:?})", started.elapsed()),
@@ -155,6 +160,24 @@ pub fn save_extra_hosts(hosts: &[String]) -> Result<(), String> {
 }
 
 pub fn default_gateway_and_dns() -> (Option<String>, Vec<String>) {
+    let (gateways, dns) = local_gateways_and_dns();
+    (gateways.into_iter().next(), dns)
+}
+
+/// Gateways e DNS da rede local. Win32 primeiro; `ipconfig` só se vier vazio.
+pub fn local_gateways_and_dns() -> (Vec<String>, Vec<String>) {
+    let (mut gateways, mut dns) = wtm_sys::net_info::gateways_and_dns();
+    if gateways.is_empty() && dns.is_empty() {
+        let (gateway, parsed) = ipconfig_gateway_and_dns();
+        if let Some(g) = gateway {
+            gateways.push(g);
+        }
+        dns = parsed;
+    }
+    (gateways, dns)
+}
+
+fn ipconfig_gateway_and_dns() -> (Option<String>, Vec<String>) {
     let mut gateway = None;
     let mut dns = Vec::new();
     if let Ok((out, _)) =
@@ -187,6 +210,37 @@ pub fn default_gateway_and_dns() -> (Option<String>, Vec<String>) {
     (gateway, dns)
 }
 
+/// Alvos do ping: gateway e DNS da rede primeiro, depois os públicos.
+pub fn assemble_targets(
+    gateways: &[String],
+    dns_servers: &[String],
+    extra: &[String],
+) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut push = |role: &str, host: &str| {
+        let host = host.trim();
+        if host.is_empty() {
+            return;
+        }
+        if seen.insert(host.to_ascii_lowercase()) {
+            out.push((role.to_owned(), host.to_owned()));
+        }
+    };
+    for gateway in gateways {
+        push("gateway", gateway);
+    }
+    for server in dns_servers {
+        push("DNS da rede", server);
+    }
+    push("", "8.8.8.8");
+    push("", "1.1.1.1");
+    for host in extra {
+        push("", host);
+    }
+    out
+}
+
 fn first_ipv4(text: &str) -> Option<String> {
     for part in text.split(|c: char| !c.is_ascii_digit() && c != '.') {
         let bits: Vec<_> = part.split('.').collect();
@@ -199,21 +253,20 @@ fn first_ipv4(text: &str) -> Option<String> {
 
 /// Executa o teste. `extra` soma-se à lista gravada.
 pub fn run(extra: &[String]) -> NetTestReport {
-    let (gateway, dns_servers) = default_gateway_and_dns();
-    let mut targets = Vec::new();
-    if let Some(g) = &gateway {
-        targets.push(g.clone());
-    }
-    targets.extend(dns_servers.iter().cloned());
-    targets.push("8.8.8.8".into());
-    targets.push("1.1.1.1".into());
-    targets.extend(load_extra_hosts());
-    targets.extend(extra.iter().cloned());
-    targets.retain(|t| !t.is_empty());
-    targets.sort();
-    targets.dedup();
+    let (gateways, dns_servers) = local_gateways_and_dns();
+    let gateway = gateways.first().cloned();
+    let mut extras = load_extra_hosts();
+    extras.extend(extra.iter().cloned());
+    let targets = assemble_targets(&gateways, &dns_servers, &extras);
 
-    let pings = targets.iter().map(|t| ping_host(t)).collect();
+    let pings = targets
+        .iter()
+        .map(|(role, target)| {
+            let mut ping = ping_host(target);
+            ping.role = role.clone();
+            ping
+        })
+        .collect();
     let mut names = vec!["www.msftconnecttest.com".into(), "dns.google".into()];
     names.extend(
         extra
@@ -257,5 +310,23 @@ mod tests {
             Some("192.168.0.1".into())
         );
         assert_eq!(first_ipv4("sem endereço"), None);
+    }
+
+    #[test]
+    fn local_targets_come_first_and_keep_their_labels() {
+        let targets = assemble_targets(
+            &["192.168.0.1".into()],
+            &["192.168.0.1".into(), "8.8.8.8".into(), "1.1.1.1".into()],
+            &["tef.loja".into()],
+        );
+        assert_eq!(
+            targets,
+            vec![
+                ("gateway".into(), "192.168.0.1".into()),
+                ("DNS da rede".into(), "8.8.8.8".into()),
+                ("DNS da rede".into(), "1.1.1.1".into()),
+                ("".into(), "tef.loja".into()),
+            ]
+        );
     }
 }
