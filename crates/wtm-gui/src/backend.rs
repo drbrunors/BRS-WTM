@@ -4386,16 +4386,12 @@ mod tests {
     }
 
     /// Waits until the update state leaves `Checking` / `Installing`.
+    /// `ConfirmInstall` is settled: an unsigned build waits for the user.
     fn settled(w: &Worker) -> UpdateState {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             let s = w.data().update.clone();
-            if !matches!(
-                s,
-                UpdateState::Checking
-                    | UpdateState::Installing(_)
-                    | UpdateState::ConfirmInstall { .. }
-            ) {
+            if !matches!(s, UpdateState::Checking | UpdateState::Installing(_)) {
                 return s;
             }
             assert!(Instant::now() < deadline, "update never settled");

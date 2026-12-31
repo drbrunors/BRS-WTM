@@ -12603,7 +12603,8 @@ o-such-folder",
         let saved = saved.expect("Save sends the edited text");
         let parsed = wtm_policy::Config::from_toml(&saved).unwrap();
         assert!(!parsed.dry_run && !parsed.governor.enabled);
-        assert!(!parsed.reserve.rescue_core);
+        // The 0.1.1 default leaves the rescue core off; the click turns it on.
+        assert!(parsed.reserve.rescue_core);
         assert!(
             saved.contains("# Log what would be done"),
             "comments are kept"
@@ -13305,8 +13306,10 @@ o-such-folder",
         h.state_mut().1.search = translated.to_lowercase();
         h.run();
         assert!(
-            h.query_by_label(&crate::i18n::format(
+            h.query_by_label(&crate::i18n::format_count(
+                "{0} of {1} event",
                 "{0} of {1} events",
+                1,
                 &["1".into(), "1".into()]
             ))
             .is_some()
@@ -13314,8 +13317,10 @@ o-such-folder",
         h.state_mut().1.level = Some(EventLevel::Error);
         h.run();
         assert!(
-            h.query_by_label(&crate::i18n::format(
+            h.query_by_label(&crate::i18n::format_count(
+                "{0} of {1} event",
                 "{0} of {1} events",
+                1,
                 &["0".into(), "1".into()]
             ))
             .is_some()
@@ -13730,10 +13735,9 @@ o-such-folder",
             for (tab, _, _) in NAV {
                 h.state_mut().state.tab = tab;
                 h.run_steps(2);
-                assert!(
-                    h.query_by_label(tab.subtitle()).is_none(),
-                    "{language:?} {tab:?}"
-                );
+                // About shows its tagline; other pages keep the subtitle out of the labels.
+                let subtitle_visible = h.query_by_label(tab.subtitle()).is_some();
+                assert_eq!(subtitle_visible, tab == Tab::About, "{language:?} {tab:?}");
                 // The field may start the translation; match its longest literal part.
                 let received = crate::i18n::tr("Data measured {0}s ago");
                 let literal = received.split("{0}").max_by_key(|p| p.len()).unwrap();
@@ -13931,7 +13935,10 @@ o-such-folder",
                 });
             crate::inventory::set_test_inventory(&h.ctx, Some(Ok(b"[]")));
             h.run_steps(3);
-            assert!(h.query_by_label(tab.subtitle()).is_none());
+            assert_eq!(
+                h.query_by_label(tab.subtitle()).is_some(),
+                tab == Tab::About
+            );
             if tab == Tab::Processes {
                 let rect = h.get_by_label("Inspector").rect();
                 assert!(
@@ -14550,7 +14557,10 @@ o-such-folder",
                             h.ctx.global_style().visuals.dark_mode,
                             theme == egui::Theme::Dark
                         );
-                        assert!(h.query_by_label(tab.subtitle()).is_none());
+                        assert_eq!(
+                            h.query_by_label(tab.subtitle()).is_some(),
+                            tab == Tab::About
+                        );
                         let path = out.join(format!("{theme_name}-{size_name}-{tab:?}.png"));
                         capture(&mut h, &path);
                         println!("Rendered {}", path.display());
