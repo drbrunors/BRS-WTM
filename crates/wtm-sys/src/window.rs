@@ -1232,7 +1232,7 @@ mod tests {
     #[test]
     fn other_copies_are_recognized_by_their_executable() {
         assert!(same_file_name(
-            r"C:\Program Files\BRS WTM\BRS WTM.EXE",
+            r"C:\Program Files\BRS WTM\brswtm.exe",
             "brswtm.exe"
         ));
         assert!(!same_file_name(r"C:\Windows\explorer.exe", "brswtm.exe"));

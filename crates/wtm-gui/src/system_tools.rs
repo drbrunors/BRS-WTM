@@ -23,6 +23,7 @@ pub struct View {
     drive: String,
     progress: Arc<Mutex<Progress>>,
     cancel: Arc<AtomicBool>,
+    store: crate::store_panel::Panel,
 }
 
 #[derive(Default)]
@@ -110,6 +111,16 @@ impl View {
         }
 
         ui.add_space(10.0);
+        let mut spooler = None;
+        self.store.show(ui, &mut |action| spooler = Some(action));
+        if let Some(action) = spooler {
+            self.ask(action);
+        }
+        if !self.store.log.is_empty() && self.log.is_empty() {
+            self.log = self.store.log.clone();
+        }
+
+        ui.add_space(10.0);
         crate::theme::section(ui, crate::i18n::tr("Cleanup and repair"));
         ui.horizontal_wrapped(|ui| {
             self.action_button(
@@ -135,16 +146,6 @@ impl View {
                 ui,
                 crate::i18n::tr("Repair Windows Update"),
                 ToolAction::WindowsUpdateRepair,
-            );
-            self.action_button(
-                ui,
-                crate::i18n::tr("Restart print spooler"),
-                ToolAction::SpoolerRestart,
-            );
-            self.action_button(
-                ui,
-                crate::i18n::tr("Clear print queue"),
-                ToolAction::SpoolerReset,
             );
             self.action_button(
                 ui,

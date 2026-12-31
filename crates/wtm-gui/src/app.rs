@@ -60,11 +60,11 @@ const NAV: [(Tab, crate::navigation::Icon, &str); 24] = {
         (Tab::InstalledApps, I::Containers, "Installed apps"),
         (Tab::Startup, I::Startup, "Startup apps"),
         (Tab::Services, I::Services, "Services"),
-        (Tab::SystemTools, I::Toolkit, "System tools"),
+        (Tab::SystemTools, I::SystemTools, "System tools"),
+        (Tab::Toolkit, I::Toolkit, "Toolkit"),
         (Tab::Network, I::Network, "Network"),
         (Tab::Ports, I::Ports, "Ports"),
         (Tab::Users, I::Users, "Users"),
-        (Tab::Toolkit, I::Toolkit, "Toolkit"),
         (Tab::Governor, I::Shield, "Governor"),
         (Tab::Limits, I::Limits, "Limits"),
         (Tab::Cores, I::Cpu, "Cores"),
@@ -85,17 +85,19 @@ enum NavGroup {
     System,
     Protect,
     BrsWtm,
+    Advanced,
 }
 
 impl NavGroup {
     fn label(self) -> &'static str {
         match self {
-            Self::Monitor => crate::i18n::tr("MONITOR"),
-            Self::Hardware => crate::i18n::tr("HARDWARE"),
+            Self::Monitor => crate::i18n::tr("MONITORING"),
+            Self::Hardware => crate::i18n::tr("EQUIPMENT"),
             Self::Apps => crate::i18n::tr("APPS"),
             Self::System => crate::i18n::tr("SYSTEM"),
-            Self::Protect => crate::i18n::tr("PROTECT"),
-            Self::BrsWtm => "BRSWTM",
+            Self::Protect => crate::i18n::tr("PROTECTION"),
+            Self::BrsWtm => crate::i18n::tr("BRS WTM"),
+            Self::Advanced => crate::i18n::tr("ADVANCED"),
         }
     }
 }
@@ -357,15 +359,20 @@ impl Tab {
         }
     }
 
+    fn fine_tuning(self) -> bool {
+        matches!(
+            self,
+            Self::LiveMap | Self::Limits | Self::Cores | Self::AppPower | Self::KillList
+        )
+    }
+
     fn subtitle(self) -> &'static str {
         match self {
             Self::Hardware => crate::i18n::tr("Device models, specifications and firmware details"),
             Self::InstalledApps => {
                 crate::i18n::tr("Find registered desktop apps and open their uninstallers")
             }
-            Self::SystemTools => {
-                crate::i18n::tr("Cleanup, repair, inventory and other support actions for this PC")
-            }
+            Self::SystemTools => crate::i18n::tr("status, health, network, printers, SFC/DISM"),
             Self::Overview => crate::i18n::tr("Your machine at a glance"),
             Self::LiveMap => crate::i18n::tr("Your running apps, moving with what they use"),
             Self::Processes => crate::i18n::tr("Find what is busy. Keep what matters running."),
@@ -386,11 +393,11 @@ impl Tab {
             Self::Users => crate::i18n::tr("Sessions and the people using this machine"),
             Self::Network => crate::i18n::tr("Connections and the processes behind them"),
             Self::Ports => crate::i18n::tr("Find listeners, developer tools and available ports"),
-            Self::Toolkit => crate::i18n::tr(
-                "Scan risks, clean caches, apply reversible tweaks and repair Windows",
-            ),
+            Self::Toolkit => crate::i18n::tr("advanced"),
             Self::Settings => crate::i18n::tr("Make BRS WTM work the way you do"),
-            Self::About => crate::i18n::tr("Built for a responsive Windows PC"),
+            Self::About => crate::i18n::tr(
+                "Gerenciador de tarefas e ferramentas de suporte para os PCs das lojas",
+            ),
         }
     }
 }
@@ -438,7 +445,7 @@ fn nav(ui: &mut Ui, state: &mut UiState, collapsed: bool) {
                         ui.label(RichText::new("BRS WTM").size(18.0).strong());
                         ui.label(
                             RichText::new(crate::i18n::tr("SYSTEM MONITOR"))
-                                .size(9.0)
+                                .size(11.0)
                                 .weak(),
                         );
                     });
@@ -467,6 +474,9 @@ fn nav(ui: &mut Ui, state: &mut UiState, collapsed: bool) {
     for (tab, icon, label) in &NAV {
         // Settings stays pinned at the bottom-left corner of the navigation sidebar.
         if *tab == Tab::Settings {
+            continue;
+        }
+        if state.store_support && tab.fine_tuning() {
             continue;
         }
         let group = tab.group();
@@ -515,6 +525,39 @@ fn nav(ui: &mut Ui, state: &mut UiState, collapsed: bool) {
         }
         if row.clicked() {
             state.tab = *tab;
+        }
+    }
+    if state.store_support {
+        let group = NavGroup::Advanced;
+        if collapsed {
+            crate::theme::divider(ui);
+        } else if crate::navigation::group(ui, group.label(), !state.nav_folded.contains(&group))
+            .clicked()
+        {
+            match state.nav_folded.iter().position(|g| *g == group) {
+                Some(at) => drop(state.nav_folded.remove(at)),
+                None => state.nav_folded.push(group),
+            }
+        }
+        if collapsed || !state.nav_folded.contains(&group) || state.tab.fine_tuning() {
+            for (tab, icon, label) in &NAV {
+                if !tab.fine_tuning() {
+                    continue;
+                }
+                if !collapsed && state.tab != *tab && state.nav_folded.contains(&group) {
+                    continue;
+                }
+                let row = crate::navigation::row(
+                    ui,
+                    *icon,
+                    crate::i18n::tr(label),
+                    state.tab == *tab,
+                    collapsed,
+                );
+                if row.clicked() {
+                    state.tab = *tab;
+                }
+            }
         }
     }
 }
@@ -603,6 +646,8 @@ struct UiState {
     nav_collapsed: Option<bool>,
     /// Groups of the navigation the user folded away.
     nav_folded: Vec<NavGroup>,
+    /// Collapse fine-tuning pages under Advanced. On for new installs.
+    store_support: bool,
     /// Last observed Windows colorization/setting change epoch for accent sync.
     accent_epoch: Option<u64>,
     /// Tracks window focus transitions to refresh the Windows accent on regain.
@@ -807,6 +852,7 @@ struct Prefs {
     start_tab: Option<Tab>,
     nav_collapsed: Option<bool>,
     nav_folded: Vec<NavGroup>,
+    store_support: bool,
     sidebar_mica: bool,
     process_mode: crate::processes::ViewMode,
     process_sort: crate::processes::Col,
@@ -918,6 +964,7 @@ impl UiState {
             start_tab: self.start_tab,
             nav_collapsed: self.nav_collapsed,
             nav_folded: self.nav_folded.clone(),
+            store_support: self.store_support,
             sidebar_mica: self.sidebar_mica,
             process_mode: p.mode,
             process_sort: p.sort,
@@ -987,6 +1034,7 @@ impl UiState {
         self.tab = self.start_tab.unwrap_or(prefs.tab);
         self.nav_collapsed = prefs.nav_collapsed;
         self.nav_folded = prefs.nav_folded;
+        self.store_support = prefs.store_support;
         self.sidebar_mica = prefs.sidebar_mica;
         let p = &mut self.processes;
         p.mode = prefs.process_mode;
@@ -1080,6 +1128,7 @@ impl Default for UiState {
             panic: false,
             nav_collapsed: None,
             nav_folded: Vec::new(),
+            store_support: true,
             accent_epoch: None,
             window_focused: false,
             was_hidden: false,
@@ -1335,6 +1384,9 @@ impl eframe::App for App {
             tray.localize();
         }
         let service_mode = matches!(data.mode, Mode::Service { .. });
+        if !service_mode && state.notifications {
+            crate::store_panel::maybe_alert();
+        }
         let history_session = service_mode.then_some(data.service_session);
         if state.history_session != history_session {
             state.history_session = history_session;
@@ -3242,6 +3294,13 @@ fn window_settings(ui: &mut Ui, state: &mut UiState, data: &Data) -> Option<UiCo
         &mut state.resource_strip,
     );
     crate::theme::option_group(ui, crate::i18n::tr("Window behavior"));
+    crate::theme::option_switch(
+        ui,
+        crate::theme::icon::MONITOR,
+        crate::i18n::tr("Store support mode"),
+        crate::i18n::tr("Hides fine-tuning pages under Advanced"),
+        &mut state.store_support,
+    );
     {
         let a = &mut state.alerts;
         crate::theme::option_named_by_control(
@@ -4062,7 +4121,7 @@ fn wait_report(ui: &mut Ui, r: &wtm_core::WaitReport) {
         crate::theme::colored(
             ui,
             bad(),
-            crate::i18n::tr("Deadlock: threads wait for each other and will never continue."),
+            crate::i18n::tr("Impasse: threads wait for each other and will never continue."),
         );
     }
     ui.weak(crate::i18n::format(
@@ -12205,7 +12264,7 @@ o-such-folder",
             h.query_by_label("Not responding: \"Alpha - Document\"")
                 .is_some()
         );
-        assert!(h.query_by_label_contains("Deadlock").is_some());
+        assert!(h.query_by_label_contains("Impasse").is_some());
         assert!(
             h.query_by_label("12 threads, 2 blocked, 1 with a wait chain")
                 .is_some()
@@ -13312,7 +13371,7 @@ o-such-folder",
         h.get_by_label("Light").click();
         h.run_steps(2);
         assert_eq!(h.ctx.theme(), egui::Theme::Light);
-        h.get_by_label("Dark").click();
+        h.get_by_label("BRS petróleo").click();
         h.run_steps(2);
         assert_eq!(h.ctx.theme(), egui::Theme::Dark);
         h.get_by_label("System").click();
@@ -14335,7 +14394,6 @@ o-such-folder",
                                 *s.power = crate::app_power_view::fixture();
                             }
                         }
-                        d.telegram = Some(Ok(wtm_policy::TelegramConfig::default()));
                         d.task_manager = Some(Ok(wtm_core::task_manager::State::Windows));
                         if tab == Tab::Performance {
                             // The steps below open the page of all adapters.
@@ -15116,12 +15174,6 @@ o-such-folder",
                                     "Timeline preferences",
                                 ),
                                 (crate::settings::Page::Service, "Service", "Mode"),
-                                (
-                                    crate::settings::Page::Telegram,
-                                    "Telegram",
-                                    "🔔 Telegram bot",
-                                ),
-                                (crate::settings::Page::Ai, "Ai", "Provider"),
                             ] {
                                 h.state_mut().state.config.page = page;
                                 h.run_steps(3);

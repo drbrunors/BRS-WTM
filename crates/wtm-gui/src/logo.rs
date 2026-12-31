@@ -197,12 +197,13 @@ fn bars(x: f32, y: f32, left: f32, bottom: f32, width: f32, height: f32) -> [(f3
     out
 }
 
-/// RGBA do ícone em `size` x `size`. Abaixo de 48 px o desenho vira o
-/// monograma B com o gráfico, para continuar legível em 16x16.
+/// RGBA do ícone em `size` x `size`. A partir de 32 px mostra o monitor e
+/// as barras; abaixo disso, o monitor compacto com três barras, sem letras.
 pub fn rgba(size: u32) -> Vec<u8> {
     let px = 1.0 / size as f32;
     let mut out = Vec::with_capacity((size * size * 4) as usize);
-    let compact = size < 48;
+    let compact = size < 32;
+    let letters = size >= 48;
     for row in 0..size {
         for col in 0..size {
             let x = (col as f32 + 0.5) * px;
@@ -211,13 +212,11 @@ pub fn rgba(size: u32) -> Vec<u8> {
             let mut color = mix(BG_TOP, BG_BOTTOM, y);
 
             if compact {
-                paint(
-                    &mut color,
-                    CREAM,
-                    letter_b(x, y, 0.10, 0.16, 0.46, 0.68),
-                    px,
-                );
-                for (distance, sample) in bars(x, y, 0.58, 0.82, 0.32, 0.52) {
+                let frame = rounded_rect(x, y, 0.50, 0.42, 0.34, 0.26, 0.06);
+                let screen = rounded_rect(x, y, 0.50, 0.41, 0.28, 0.20, 0.04);
+                paint(&mut color, CREAM, frame, px);
+                paint(&mut color, SCREEN, screen, px);
+                for (distance, sample) in bars(x, y, 0.28, 0.56, 0.44, 0.28) {
                     paint(&mut color, sample, distance, px);
                 }
             } else {
@@ -231,24 +230,26 @@ pub fn rgba(size: u32) -> Vec<u8> {
                 for (distance, sample) in bars(x, y, 0.28, 0.55, 0.44, 0.28) {
                     paint(&mut color, sample, distance, px);
                 }
-                paint(
-                    &mut color,
-                    CREAM,
-                    letter_b(x, y, 0.14, 0.785, 0.20, 0.155),
-                    px,
-                );
-                paint(
-                    &mut color,
-                    CREAM,
-                    letter_r(x, y, 0.40, 0.785, 0.20, 0.155),
-                    px,
-                );
-                paint(
-                    &mut color,
-                    CREAM,
-                    letter_s(x, y, 0.66, 0.785, 0.20, 0.155),
-                    px,
-                );
+                if letters {
+                    paint(
+                        &mut color,
+                        CREAM,
+                        letter_b(x, y, 0.14, 0.785, 0.20, 0.155),
+                        px,
+                    );
+                    paint(
+                        &mut color,
+                        CREAM,
+                        letter_r(x, y, 0.40, 0.785, 0.20, 0.155),
+                        px,
+                    );
+                    paint(
+                        &mut color,
+                        CREAM,
+                        letter_s(x, y, 0.66, 0.785, 0.20, 0.155),
+                        px,
+                    );
+                }
             }
 
             out.extend(color.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8));
@@ -490,7 +491,7 @@ mod tests {
                 .0
                 .iter()
                 .any(|p| p[3] > 200 && p[0] > 220 && p[1] > 210),
-            "16 px monogram missing"
+            "16 px monitor missing"
         );
     }
 

@@ -67,6 +67,7 @@ mod security_view;
 mod sensors;
 mod settings;
 mod sort;
+mod store_panel;
 mod support_bundle;
 mod system_tools;
 mod theme;

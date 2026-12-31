@@ -170,7 +170,7 @@ fn onboarding_next_back_skip_discards_draft_and_saves_marker() {
     let before = h.state().state.setup_snapshot(&h.ctx);
     h.get_by_label("Next").click();
     h.run_steps(2);
-    h.get_by_label("Dark").click();
+    h.get_by_label("BRS petróleo").click();
     h.run_steps(2);
     h.get_by_label("Back").click();
     h.run_steps(2);
@@ -178,7 +178,7 @@ fn onboarding_next_back_skip_discards_draft_and_saves_marker() {
     h.get_by_label("Next").click();
     h.run_steps(2);
     assert_eq!(
-        h.get_by_label("Dark").accesskit_node().toggled(),
+        h.get_by_label("BRS petróleo").accesskit_node().toggled(),
         Some(egui::accesskit::Toggled::True)
     );
     h.get_by_label("Skip setup").click();
@@ -333,9 +333,9 @@ fn onboarding_review_edits_sections_without_committing_the_draft() {
         h.run_steps(2);
     }
     for (section, choice) in [
-        ("Display and accessibility", Some("Dark")),
+        ("Display and accessibility", Some("BRS petróleo")),
         ("Process workspace", Some("Tree")),
-        ("Language", None),
+        ("What you do on this PC", None),
         ("Window behavior", Some("CPU usage number")),
     ] {
         let label = format!("Edit: {section}");

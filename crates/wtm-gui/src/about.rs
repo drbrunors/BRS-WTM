@@ -6,32 +6,28 @@ pub const REPO: &str = wtm_core::project::PUBLIC_REPOSITORY;
 
 const HIGHLIGHTS: [(&str, &str); 6] = [
     (
-        "Never stuck at 100% CPU",
-        "A background governor eases off the heaviest apps step by step — priority, \
-         efficiency mode, then hard caps — and gives everything back once the machine recovers.",
+        "Inventory",
+        "One line per PC: hostname, user, Windows, CPU, RAM, disk, serial, network, antivirus and activation.",
     ),
     (
-        "Budgets per app",
-        "Two cores for node.exe, 8 GB for every browser window: limits follow an app and \
-         everything it starts, enforced by Windows job objects.",
+        "SFC and DISM",
+        "System File Checker and DISM RestoreHealth, with progress, confirmation and a log line.",
     ),
     (
-        "The app you use stays fast",
-        "The window in front of you is never throttled, so protection never gets in your way.",
+        "Health report",
+        "Disk space, SMART, Defender, activation, uptime, pending reboot and memory, with a 0-100 score.",
     ),
     (
-        "Learns from history",
-        "Per-minute usage is kept for weeks; chronic hogs and memory leaks are found and \
-         handled automatically.",
+        "Printers",
+        "Driver, port, status, queued jobs, test page and TCP 9100 for network printers.",
     ),
     (
-        "Stops what must not run",
-        "Blocked programs never start; rules end, suspend or cap anything you describe.",
+        "Network test",
+        "Ping to the gateway, DNS, public resolvers and the store hosts you add, plus name resolution.",
     ),
     (
-        "Safe by design",
-        "Dry-run first, core Windows processes are untouchable, and every change is rolled \
-         back when the service stops.",
+        "Tray",
+        "The mark stays in the notification area, with load colours in teal, yellow and coral.",
     ),
 ];
 
@@ -142,7 +138,7 @@ pub fn about(
         });
         ui.add_space(0.0);
         ui.horizontal_wrapped(|ui| {
-            ui.label(wtm_core::project::AUTHORSHIP);
+            ui.label(crate::i18n::tr("Criado por Ti-BrunoSaraiva @BRSinformatica"));
             ui.weak(crate::i18n::tr("MIT-licensed open source software."));
         });
         if let Some(f) = frames {
@@ -182,8 +178,15 @@ fn product_header(ui: &mut Ui, update: &crate::backend::UpdateState, bar_hidden:
                         texture
                     });
                 ui.horizontal(|ui| {
-                    let size = if art > 0.0 { 60.0 } else { 48.0 };
-                    ui.add(egui::Image::new(&logo).fit_to_exact_size(egui::Vec2::splat(size)));
+                    let size = 128.0;
+                    egui::Frame::new()
+                        .fill(crate::theme::PETROL)
+                        .inner_margin(8)
+                        .show(ui, |ui| {
+                            ui.add(
+                                egui::Image::new(&logo).fit_to_exact_size(egui::Vec2::splat(size)),
+                            );
+                        });
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         ui.label(
@@ -221,7 +224,7 @@ fn product_header(ui: &mut Ui, update: &crate::backend::UpdateState, bar_hidden:
                 });
                 ui.label(
                     RichText::new(crate::i18n::tr(
-                        "The Windows task manager that keeps your PC responsive",
+                        "Gerenciador de tarefas e ferramentas de suporte para os PCs das lojas",
                     ))
                     .size(17.0),
                 );
@@ -300,7 +303,9 @@ fn product_header(ui: &mut Ui, update: &crate::backend::UpdateState, bar_hidden:
         }
         ui.separator();
         ui.horizontal_wrapped(|ui| {
-            ui.label(wtm_core::project::AUTHORSHIP);
+            ui.label(crate::i18n::tr(
+                "Criado por Ti-BrunoSaraiva @BRSinformatica",
+            ));
         });
     });
     if show_update {
@@ -316,11 +321,11 @@ fn highlights(ui: &mut Ui) {
     use crate::navigation::Icon;
     let features = HIGHLIGHTS.into_iter().zip([
         Icon::Cpu,
-        Icon::Limits,
-        Icon::Performance,
-        Icon::History,
-        Icon::Stop,
         Icon::Shield,
+        Icon::Sensors,
+        Icon::Services,
+        Icon::Network,
+        Icon::About,
     ]);
     let columns = if ui.available_width() >= 1050.0 {
         3
@@ -398,7 +403,7 @@ mod tests {
             h.query_by_label(&format!("What's new in {}", env!("CARGO_PKG_VERSION")))
                 .is_some()
         );
-        assert!(h.query_by_label_contains("Budgets per app").is_some());
+        assert!(h.query_by_label_contains("Health report").is_some());
         assert!(h.query_by_label("You have the latest version.").is_some());
         h.get_by_label("Copy diagnostic information").scroll_to_me();
         h.run();

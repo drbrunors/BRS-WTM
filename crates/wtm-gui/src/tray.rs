@@ -42,7 +42,7 @@ fn icon() -> Option<Icon> {
 const BAR: u32 = 7;
 
 /// The logo with a CPU load bar (`step` tenths, 0..=10) on its right edge:
-/// green, orange from 60%, red from 90%.
+/// verde-água, amarelo a partir de 60%, coral a partir de 90%.
 pub fn load_rgba(step: u8) -> Vec<u8> {
     // The logo, shrunk to the space left of the bar and centred vertically.
     let side = SIZE - BAR;
@@ -56,9 +56,9 @@ pub fn load_rgba(step: u8) -> Vec<u8> {
     }
     let filled = SIZE * u32::from(step.min(10)) / 10;
     let color = match step {
-        9.. => [220, 70, 70],
-        6..=8 => [230, 140, 40],
-        _ => [80, 180, 100],
+        9.. => [226, 91, 69],
+        6..=8 => [224, 161, 6],
+        _ => [43, 179, 168],
     };
     for y in 0..SIZE {
         for x in SIZE - BAR..SIZE {
@@ -431,11 +431,11 @@ mod tests {
         let idle = load_rgba(0);
         assert_eq!(pixel(&idle, x, SIZE - 1), [40, 40, 40, 255]);
         let half = load_rgba(5);
-        assert_eq!(pixel(&half, x, SIZE - 1), [80, 180, 100, 255]);
+        assert_eq!(pixel(&half, x, SIZE - 1), [43, 179, 168, 255]);
         assert_eq!(pixel(&half, x, 0), [40, 40, 40, 255]);
-        assert_eq!(pixel(&load_rgba(7), x, SIZE - 1), [230, 140, 40, 255]);
+        assert_eq!(pixel(&load_rgba(7), x, SIZE - 1), [224, 161, 6, 255]);
         let full = load_rgba(10);
-        assert_eq!(pixel(&full, x, 0), [220, 70, 70, 255]);
+        assert_eq!(pixel(&full, x, 0), [226, 91, 69, 255]);
         assert_eq!(pixel(&full, SIZE - BAR, 0)[3], 0, "gap");
         // The logo sits left of the bar, centred vertically.
         let side = SIZE - BAR;
