@@ -302,11 +302,6 @@ fn product_header(ui: &mut Ui, update: &crate::backend::UpdateState, bar_hidden:
             );
         }
         ui.separator();
-        ui.horizontal_wrapped(|ui| {
-            ui.label(crate::i18n::tr(
-                "Criado por Ti-BrunoSaraiva @BRSinformatica",
-            ));
-        });
     });
     if show_update {
         Asked::ShowUpdate

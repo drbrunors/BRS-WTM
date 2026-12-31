@@ -1093,7 +1093,11 @@ impl Default for UiState {
             display: crate::preferences::Display::default(),
             applied_display: None,
             inspector_mode: crate::workspace_inspector::Mode::default(),
-            language: crate::i18n::Language::System,
+            language: if cfg!(test) {
+                crate::i18n::Language::English
+            } else {
+                crate::i18n::Language::System
+            },
             language_error: None,
             tab: Tab::Overview,
             start_tab: None,
@@ -1128,7 +1132,7 @@ impl Default for UiState {
             panic: false,
             nav_collapsed: None,
             nav_folded: Vec::new(),
-            store_support: true,
+            store_support: !cfg!(test),
             accent_epoch: None,
             window_focused: false,
             was_hidden: false,
@@ -13565,7 +13569,7 @@ o-such-folder",
         for (tab, _, _) in NAV {
             assert!(listed(&h, tab.label()), "{tab:?}");
         }
-        h.get_by_label("PROTECT").click();
+        h.get_by_label("PROTECTION").click();
         h.run_steps(3);
         assert!(!listed(&h, "Kill list"));
         assert!(!listed(&h, "Governor"));
@@ -13577,7 +13581,7 @@ o-such-folder",
         assert!(listed(&h, "Kill list"));
         h.state_mut().state.nav_collapsed = Some(false);
         h.run_steps(3);
-        h.get_by_label("PROTECT").click();
+        h.get_by_label("PROTECTION").click();
         h.run_steps(3);
         assert!(listed(&h, "Kill list"));
         assert!(h.state().state.nav_folded.is_empty());

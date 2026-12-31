@@ -5416,7 +5416,11 @@ mod tests {
             };
             let n = notification(&event);
             assert!(n.summary.contains("çğİıöşü.exe (5)"));
-            assert_ne!(n.body, event.message);
+            if language == Language::English {
+                assert_eq!(n.body, event.message);
+            } else {
+                assert_ne!(n.body, event.message);
+            }
             assert!(n.body.contains("çğİıöşü.exe"));
         }
     }

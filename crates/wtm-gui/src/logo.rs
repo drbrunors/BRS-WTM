@@ -212,8 +212,8 @@ pub fn rgba(size: u32) -> Vec<u8> {
             let mut color = mix(BG_TOP, BG_BOTTOM, y);
 
             if compact {
-                let frame = rounded_rect(x, y, 0.50, 0.42, 0.34, 0.26, 0.06);
-                let screen = rounded_rect(x, y, 0.50, 0.41, 0.28, 0.20, 0.04);
+                let frame = rounded_rect(x, y, 0.50, 0.46, 0.38, 0.30, 0.06);
+                let screen = rounded_rect(x, y, 0.50, 0.44, 0.30, 0.22, 0.04);
                 paint(&mut color, CREAM, frame, px);
                 paint(&mut color, SCREEN, screen, px);
                 for (distance, sample) in bars(x, y, 0.28, 0.56, 0.44, 0.28) {
