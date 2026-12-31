@@ -236,9 +236,14 @@ pub fn run(cmd: ToolsCommand) -> ExitCode {
                     println!("gateway {gw}");
                 }
                 for ping in &report.pings {
+                    let label = if ping.role.is_empty() {
+                        ping.target.clone()
+                    } else {
+                        format!("{} {}", ping.role, ping.target)
+                    };
                     println!(
                         "{}: {} {}",
-                        ping.target,
+                        label,
                         if ping.ok { "ok" } else { "falhou" },
                         ping.latency_ms
                             .map(|ms| format!("{ms:.0} ms"))
