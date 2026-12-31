@@ -31,6 +31,8 @@ Criado por Ti-BrunoSaraiva @BRSinformatica
   - reinício do spooler e limpeza da fila de impressão
   - ponto de restauração
   - verificação de disco (`chkdsk`)
+  - relatório de saúde com nota, checklist de proteção, teste de rede, relógio, impressoras, relatório da visita e inventário em uma linha
+  - registro de auditoria (`brs tools log`) e alertas de disco, SMART e temperatura
 
 Ações que alteram o sistema pedem confirmação, exigem administrador e são registradas em `%ProgramData%\BRSWTM\logs\system-tools.log`.
 
@@ -45,7 +47,7 @@ Não há capturas de tela neste repositório.
 
 ### MSI
 
-O instalador `BRSWTM-0.1.1-x64.msi` coloca o aplicativo e o serviço em `Program Files\BRS WTM`, adiciona `brs` ao PATH e cria o atalho no menu Iniciar. O Windows pede aprovação de administrador.
+O instalador `BRSWTM-0.2.0-x64.msi` coloca o aplicativo e o serviço em `Program Files\BRS WTM`, adiciona `brs` ao PATH e cria o atalho no menu Iniciar. O Windows pede aprovação de administrador.
 
 ### ZIP
 
@@ -89,6 +91,14 @@ brs tools sfc --yes
 | `brs tools spooler` | Reinicia o spooler; `--clear` limpa a fila |
 | `brs tools restore-point` | Cria um ponto de restauração |
 | `brs tools chkdsk C:` | Verifica um volume; `--fix --reboot-ok` agenda `chkdsk /F` |
+| `brs tools health` | Relatório de saúde com nota de 0 a 100 |
+| `brs tools protection` | Checklist de proteção |
+| `brs tools net-test` | Ping, DNS e hosts extras |
+| `brs tools clock` | Hora, fuso e sincronização (`--sync --yes`) |
+| `brs tools printers` | Impressoras, página de teste e porta 9100 |
+| `brs tools visit-report` | Relatório da visita em Documentos\BRS WTM\visitas |
+| `brs tools inventory --csv --append arquivo.csv` | Uma linha por PC, com BOM UTF-8 e `;` |
+| `brs tools log` | Registro de auditoria; `--json` e `--since` |
 
 As mesmas ações estão na aba **Ferramentas do Sistema**.
 
@@ -116,7 +126,7 @@ cargo build --locked --release --workspace
 .\scripts\build-hardware.ps1 -OutputDir target\release\hardware
 dotnet tool restore
 dotnet wix extension add WixToolset.Util.wixext/5.0.2
-$version = "0.1.1"
+$version = "0.2.0"
 dotnet wix build installer\BRSWTM.wxs -ext WixToolset.Util.wixext -arch x64 -d Version=$version -d BinDir=target\release -o dist\BRSWTM-$version-x64.msi
 ```
 

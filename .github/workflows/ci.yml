@@ -26,6 +26,15 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      - name: Locales
+        run: python scripts/ci/check-locales.py
+
+      - name: Installer lifecycle
+        shell: pwsh
+        run: |
+          scripts/ci/test-install-lifecycle.ps1
+          scripts/ci/test-uninstall-lifecycle.ps1
+
       - name: Format
         run: cargo fmt --all -- --check
 

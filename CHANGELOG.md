@@ -6,6 +6,31 @@ Todas as mudanças relevantes deste projeto são documentadas aqui. O formato se
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-31
+
+Versão de suporte de loja do BRS WTM. A aba **Kit de ferramentas** permanece como estava.
+
+### Added
+
+- Relatório de saúde com nota de 0 a 100, checklist de proteção, teste de rede, relógio, diagnóstico de impressoras, relatório da visita e inventário em uma linha por PC.
+- Registro de auditoria com data ISO, usuário, máquina, ação, argumentos, resultado, código de saída e duração, com rotação de 5 MiB em cinco gerações.
+- Alertas de pouco espaço em disco, falha preditiva SMART e temperatura alta, com limites em `config.toml`.
+- Tema escuro **BRS petróleo**, accent verde-água e marca completa na barra lateral e na bandeja.
+- Modo suporte de loja, ligado por padrão em instalação nova, que recolhe as páginas de ajuste fino em **Avançado**.
+
+### Changed
+
+- A identidade visual passa a usar a paleta do ícone. O Sobre e as boas-vindas mostram o ícone e o texto de suporte às lojas.
+- Os grupos da navegação passam a MONITORAMENTO, EQUIPAMENTOS, PROTEÇÃO, SISTEMA e BRS WTM.
+- Textos em português evitam calques como Regulador, orçamento de recursos e Deadlock.
+
+### Fixed
+
+- Testes que ainda citavam `WTM.exe` ou `BRS WTM.EXE`.
+- A resposta Recent do pipe passa a codificar o mesmo tipo da variante pública.
+- Os testes do motor usam um pipe exclusivo, mesmo com o serviço BRSWTM instalado.
+- Sobras de Telegram e de provedor de IA nos testes visuais e no pacote de suporte.
+
 ## [0.1.1] - 2026-12-30
 
 Versão de correção do BRS WTM. A aba **Kit de ferramentas** permanece como estava.

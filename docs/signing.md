@@ -126,7 +126,6 @@ To verify a future release after downloading it:
 ```powershell
 scripts/ci/verify-signatures.ps1 -Path .\brswtm.exe,.\brs.exe,.\brswtm-service.exe,.\hardware\brswtm-hardware.exe -ExpectedPublisher 'EXACT VALIDATED COMPANY NAME' -RequireTimestamp
 scripts/ci/verify-signatures.ps1 -Path .\BRSWTM-VERSION-x64.msi -ExpectedPublisher 'EXACT VALIDATED COMPANY NAME' -RequireTimestamp
-gh attestation verify .\BRSWTM-VERSION-x64.msi --repo OWNER/BRS-WTM --signer-workflow OWNER/BRS-WTM/.github/workflows/release.yml --deny-self-hosted-runners
 ```
 
 No real Azure signing can be certified until the owner completes validation,

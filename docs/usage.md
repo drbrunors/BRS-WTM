@@ -3,8 +3,9 @@
 ## GUI
 
 Start **BRS WTM** from the Start Menu. Right-click a process for actions.
-The badge in the top-right corner shows whether the GUI is connected to the
-service; run it as administrator to send commands through the service.
+The badge in the top-left corner of the status bar shows whether the GUI is
+connected to the service; run it as administrator to send commands through the
+service.
 
 ## CLI
 

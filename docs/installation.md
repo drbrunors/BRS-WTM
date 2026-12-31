@@ -16,17 +16,10 @@ $msi = "BRSWTM-$version-x64.msi"
 $expected = ((Get-Content -LiteralPath "$msi.sha256" -Raw).Trim() -split '\s+')[0]
 $actual = (Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash
 if ($actual -ne $expected) { throw 'MSI checksum mismatch' }
-
-gh attestation verify $msi --repo OWNER/BRS-WTM `
-  --signer-workflow OWNER/BRS-WTM/.github/workflows/release.yml `
-  --source-ref "refs/tags/v$version" --deny-self-hosted-runners
-if ($LASTEXITCODE -ne 0) { throw 'MSI provenance verification failed' }
 ```
 
 The published SHA-256 checks that the downloaded bytes match the release
-checksum. The attestation additionally checks that those bytes came from the
-expected workflow and tag. This step uses an authenticated GitHub CLI.
-[GitHub CLI verification options](https://cli.github.com/manual/gh_attestation_verify)
+checksum.
 
 After successful verification, open the MSI or run `msiexec /i $msi`. To
 upgrade the GUI, CLI and service together, close the GUI and run the new MSI.
