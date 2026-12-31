@@ -16,6 +16,23 @@ A interface padrão é o português do Brasil. O inglês continua disponível.
 
 Criado por Ti-BrunoSaraiva @BRSinformatica
 
+## Baixar
+
+[![Baixar o BRS WTM](https://img.shields.io/github/v/release/drbrunors/BRS-WTM?label=Baixar&style=for-the-badge)](https://github.com/drbrunors/BRS-WTM/releases/latest)
+
+**[Baixar a versão mais recente](https://github.com/drbrunors/BRS-WTM/releases/latest)**
+
+- Instalador (recomendado): `BRSWTM-<versão>-x64.msi`
+- Portátil: `brswtm-<versão>-x86_64-pc-windows-msvc.zip`
+
+Confira o SHA-256 do instalador antes de abrir:
+
+```powershell
+Get-FileHash .\BRSWTM-*.msi -Algorithm SHA256
+```
+
+Compare o hash com o arquivo `.sha256` publicado ao lado do instalador.
+
 ## Recursos
 
 - Lista processos, serviços, inicialização, portas, discos e desempenho, no estilo de um gerenciador de tarefas.
@@ -47,11 +64,11 @@ Não há capturas de tela neste repositório.
 
 ### MSI
 
-O instalador `BRSWTM-0.2.0-x64.msi` coloca o aplicativo e o serviço em `Program Files\BRS WTM`, adiciona `brs` ao PATH e cria o atalho no menu Iniciar. O Windows pede aprovação de administrador.
+O instalador `BRSWTM-<versão>-x64.msi` coloca o aplicativo e o serviço em `Program Files\BRS WTM`, adiciona `brs` ao PATH e cria o atalho no menu Iniciar. O Windows pede aprovação de administrador. Baixe-o em [releases/latest](https://github.com/drbrunors/BRS-WTM/releases/latest).
 
 ### ZIP
 
-Extraia o arquivo `brswtm-x86_64-pc-windows-msvc.zip` e abra `brswtm.exe`. No Windows ARM64, use `brswtm-aarch64-pc-windows-msvc.zip`. O serviço pode ser instalado depois com `brswtm-service.exe install`, em uma pasta que só administradores possam alterar.
+Extraia o arquivo `brswtm-<versão>-x86_64-pc-windows-msvc.zip` e abra `brswtm.exe`. No Windows ARM64, use `brswtm-<versão>-aarch64-pc-windows-msvc.zip`. O serviço pode ser instalado depois com `brswtm-service.exe install`, em uma pasta que só administradores possam alterar.
 
 ## Uso da interface
 

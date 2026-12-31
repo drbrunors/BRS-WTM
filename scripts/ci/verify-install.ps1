@@ -151,7 +151,7 @@ Assert $true 'wtm history reaches the service'
 $ifeo = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\brswtm-cleanup-test.exe'
 New-Item -Path $ifeo -Force | Out-Null
 New-ItemProperty -Path $ifeo -Name Debugger -Value "`"$InstallDir\brswtm.exe`" --blocked" | Out-Null
-New-ItemProperty -Path $ifeo -Name BRS WTMBlock -Value 1 -PropertyType DWord | Out-Null
+New-ItemProperty -Path $ifeo -Name 'BRS WTMBlock' -Value 1 -PropertyType DWord | Out-Null
 New-NetFirewallRule -DisplayName 'BRS WTM: block outbound for brswtm-cleanup-test.exe' -Group 'BRS WTM' `
     -Direction Outbound -Action Block -Program 'C:\brswtm-cleanup-test.exe' | Out-Null
 Assert ([bool](Get-NetFirewallRule -Group 'BRS WTM' -ErrorAction SilentlyContinue)) 'test firewall rule added'

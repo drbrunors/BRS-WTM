@@ -40,8 +40,8 @@ Windows 10 1809 ou posterior, ou Windows 11, 64 bits.
 ## Como instalar
 
 - **MSI** ``BRSWTM-$version-x64.msi``: instala o aplicativo e o serviço em ``Program Files\BRS WTM``. O Windows pede aprovação de administrador.
-- **ZIP** ``brswtm-x86_64-pc-windows-msvc.zip``: extraia e abra ``brswtm.exe``.
-- **ZIP ARM64** ``brswtm-aarch64-pc-windows-msvc.zip``: extraia e abra ``brswtm.exe``.
+- **ZIP** ``brswtm-$version-x86_64-pc-windows-msvc.zip``: extraia e abra ``brswtm.exe``.
+- **ZIP ARM64** ``brswtm-$version-aarch64-pc-windows-msvc.zip``: extraia e abra ``brswtm.exe``.
 
 Confira cada arquivo com o ``.sha256`` publicado ao lado.
 

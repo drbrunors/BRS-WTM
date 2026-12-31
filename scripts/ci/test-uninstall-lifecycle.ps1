@@ -60,7 +60,7 @@ function Invoke-PartialRemovalFixture($UninstallerAst, [string[]]$FileOrder, [st
     if (@($statement).Count -ne 1) { throw 'Install directory teardown statement not found' }
     $action = [scriptblock]::Create($statement.Extent.Text)
     if ($action.ToString() -match '(?i)::(?:Delete|SetEnvironmentVariable)\(') { throw 'Teardown fixture contains a direct host mutation' }
-    $ServiceName = 'BRS WTM'
+    $ServiceName = 'BRSWTM'
     $InstallDir = 'C:\fixture-uninstall'
     $state = @{ Files = [Collections.Generic.List[string]]::new(); Blocked = $BlockedFile; Present = $true }
     foreach ($name in $FileOrder) { $state.Files.Add($name) }
@@ -118,7 +118,7 @@ if ($removalResult.Failure -cne 'Fixture locked brswtm.exe' -or
     throw "Uninstall could not resume after partial removal: $($removalResult | ConvertTo-Json -Compress)"
 }
 
-$ServiceName = 'BRS WTM'
+$ServiceName = 'BRSWTM'
 $dir = Join-Path $env:ProgramFiles 'BRS WTM [preview]'
 $gui = Join-Path $dir 'brswtm.exe'
 $exe = Join-Path $dir 'brswtm-service.exe'
@@ -133,7 +133,7 @@ $script:deleteServiceBeforeFailure = $false
 $script:trace = [Collections.Generic.List[string]]::new()
 
 function Get-CimInstance { param($ClassName, $Filter)
-    if ($ClassName -cne 'Win32_Service' -or $Filter -cne "Name = 'BRS WTM'") { throw 'Unexpected service lookup' }
+    if ($ClassName -cne 'Win32_Service' -or $Filter -cne "Name = '$ServiceName'") { throw 'Unexpected service lookup' }
     $script:registry
 }
 function Get-InstallPathEntries { $script:pathEntries }

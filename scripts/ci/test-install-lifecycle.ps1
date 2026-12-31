@@ -67,13 +67,15 @@ if ($replaceResult.Trace -cne 'delete:hardware' -or $replaceResult.Failure -notl
     throw "Installer copied after deleting the old directory failed: $($replaceResult | ConvertTo-Json -Compress)"
 }
 
-$ServiceName = 'BRS WTM'
+# The SCM name is BRSWTM. Doubles never query the host, so a clean runner
+# and a machine that already has the service both stay isolated.
+$ServiceName = 'BRSWTM'
 $script:registration = $null
 $script:openedServices = 0
 $script:processes = @()
 $script:closed = [Collections.Generic.List[int]]::new()
 function Get-CimInstance { param($ClassName, $Filter)
-    if ($ClassName -cne 'Win32_Service' -or $Filter -cne "Name = 'BRS WTM'") { throw 'Unexpected service discovery' }
+    if ($ClassName -cne 'Win32_Service' -or $Filter -cne "Name = '$ServiceName'") { throw 'Unexpected service discovery' }
     $script:registration
 }
 function Get-Service { param($Name)
@@ -101,8 +103,9 @@ $script:registration = [pscustomobject]@{ PathName = ('"' + $exe.ToUpperInvarian
 if ((Get-InstallService $exe).Status -ne 'Running') { throw 'Matching service was not found' }
 $script:registration.PathName = '"%ProgramFiles%\BRS WTM\brswtm-service.exe" service'
 if ((Get-InstallService $exe).Status -ne 'Running') { throw 'Expanded service path was not recognized' }
-$script:registration.PathName = 'C:\BRS WTM\brswtm-service.exe service'
-if ((Get-InstallService 'C:\BRS WTM\brswtm-service.exe').Status -ne 'Running') { throw 'Unquoted executable path was not recognized' }
+# Unquoted SCM paths cannot contain spaces; the installer reads the first token.
+$script:registration.PathName = 'C:\BRSWTM\brswtm-service.exe service'
+if ((Get-InstallService 'C:\BRSWTM\brswtm-service.exe').Status -ne 'Running') { throw 'Unquoted executable path was not recognized' }
 Assert-Rejected { Get-InstallService $exe } 'The BRS WTM service is registered at a different path*'
 Assert-Rejected { Get-InstallService $exe -WithoutService } 'A BRS WTM service is already registered*'
 $script:registration.PathName = '"C:\missing-end-quote.exe service'
