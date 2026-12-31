@@ -85,6 +85,7 @@ fn service_main(_args: Vec<OsString>) {
     }
     if let Err(e) = run_service(&handle, &paths, tx, &rx) {
         error!(error = %e, "service failed");
+        wtm_sys::event_log::error(&format!("BRSWTM: o serviço parou com erro: {e}"));
     }
 }
 
@@ -136,7 +137,11 @@ fn run_service(
 
     let result = engine::run(paths, tx, rx);
 
-    handle.set_service_status(status(ServiceState::Stopped))?;
+    let mut stopped = status(ServiceState::Stopped);
+    if result.is_err() {
+        stopped.exit_code = ServiceExitCode::ServiceSpecific(2);
+    }
+    handle.set_service_status(stopped)?;
     result
 }
 
