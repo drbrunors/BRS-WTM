@@ -51,6 +51,29 @@ pub struct Config {
     pub reserve_cores: Vec<crate::ReserveCores>,
     /// A power plan, and the computer kept awake, while an app runs.
     pub while_running: Vec<crate::WhileRunning>,
+    /// Disk, SMART and temperature notifications.
+    pub alerts: AlertsConfig,
+}
+
+/// Store health notifications.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AlertsConfig {
+    pub enabled: bool,
+    pub disk_free_percent: f32,
+    pub temp_celsius: f32,
+    pub cooldown_secs: u64,
+}
+
+impl Default for AlertsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            disk_free_percent: 10.0,
+            temp_celsius: 90.0,
+            cooldown_secs: 3600,
+        }
+    }
 }
 
 impl Default for Config {
@@ -73,6 +96,7 @@ impl Default for Config {
             separate: Vec::new(),
             reserve_cores: Vec::new(),
             while_running: Vec::new(),
+            alerts: AlertsConfig::default(),
         }
     }
 }
@@ -198,6 +222,12 @@ impl Config {
             .map_err(|e| format!("game_mode: {e}"))?;
         if self.history_days == 0 {
             return Err("history_days must be positive".into());
+        }
+        if !(0.0..=100.0).contains(&self.alerts.disk_free_percent) {
+            return Err("alerts.disk_free_percent must be within 0..=100".into());
+        }
+        if self.alerts.temp_celsius <= 0.0 {
+            return Err("alerts.temp_celsius must be positive".into());
         }
         for name in &self.block {
             validate_block(name).map_err(|e| format!("block '{name}': {e}"))?;
@@ -355,7 +385,9 @@ mod tests {
             " x.exe",
             "csrss.exe",
             "explorer.exe",
-            "WTM.exe",
+            "brswtm.exe",
+            "brs.exe",
+            "brswtm-service.exe",
             "Consent.exe",
             "svchost.exe",
             "msiexec.exe",

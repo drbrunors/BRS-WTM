@@ -3,7 +3,7 @@
 //! Update repair, the print spooler and scheduled disk checks.
 
 use std::fs::{self, OpenOptions};
-use std::io::{Read, Write};
+use std::io::Read;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -219,6 +219,8 @@ pub fn system_tool(name: &str) -> Result<PathBuf, String> {
         "netsh" | "netsh.exe" => "netsh.exe",
         "ipconfig" | "ipconfig.exe" => "ipconfig.exe",
         "w32tm" | "w32tm.exe" => "w32tm.exe",
+        "ping" | "ping.exe" => "ping.exe",
+        "wmic" | "wmic.exe" => "wbem\\wmic.exe",
         other if other.ends_with(".exe") => other,
         other => {
             return Ok(dir.join(format!("{other}.exe")));
@@ -280,15 +282,31 @@ pub fn log_path() -> PathBuf {
 }
 
 pub fn append_log(action: &str, outcome: &str) {
-    let stamp = unix_stamp();
-    let line = format!("{stamp}\t{action}\t{outcome}\n");
-    if let Ok(mut file) = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(log_path())
-    {
-        let _ = file.write_all(line.as_bytes());
-    }
+    crate::tools_log::append(&crate::tools_log::LogEntry::new(
+        action,
+        "",
+        outcome,
+        if outcome.starts_with("error") { 1 } else { 0 },
+        Duration::from_millis(0),
+    ));
+}
+
+/// Executa um binário do diretório do sistema com tempo limite.
+pub fn run_system(
+    program: &str,
+    args: &[&str],
+    timeout: Duration,
+) -> Result<(String, String), String> {
+    run_capture_timeout(program, args, timeout)
+}
+
+/// PowerShell do System32, sem perfil, com tempo limite.
+pub fn run_powershell(script: &str, timeout: Duration) -> Result<(String, String), String> {
+    run_capture_timeout(
+        "powershell",
+        &["-NoProfile", "-NonInteractive", "-Command", script],
+        timeout,
+    )
 }
 
 pub fn require_admin(action: &ToolAction) -> Result<(), String> {
@@ -602,21 +620,52 @@ fn decode_windows_1252(bytes: &[u8]) -> String {
 }
 
 fn run_capture(program: &str, args: &[&str]) -> Result<(String, String), String> {
+    run_capture_timeout(program, args, Duration::from_secs(120))
+}
+
+fn run_capture_timeout(
+    program: &str,
+    args: &[&str],
+    timeout: Duration,
+) -> Result<(String, String), String> {
     let exe = system_tool(program)?;
-    let out = Command::new(&exe)
+    let mut child = Command::new(&exe)
         .args(args)
         .creation_flags(CREATE_NO_WINDOW)
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|e| format!("{}: {e}", exe.display()))?;
-    let stdout = decode_console_bytes(&out.stdout).trim().to_owned();
-    let stderr = decode_console_bytes(&out.stderr).trim().to_owned();
-    if out.status.success() {
-        Ok((stdout, stderr))
-    } else {
-        let code = out.status.code().unwrap_or(-1);
-        Err(format!(
-            "{program} exited with code {code}: {stdout} {stderr}"
-        ))
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let mut stdout = Vec::new();
+                let mut stderr = Vec::new();
+                if let Some(mut pipe) = child.stdout.take() {
+                    let _ = pipe.read_to_end(&mut stdout);
+                }
+                if let Some(mut pipe) = child.stderr.take() {
+                    let _ = pipe.read_to_end(&mut stderr);
+                }
+                let stdout = decode_console_bytes(&stdout).trim().to_owned();
+                let stderr = decode_console_bytes(&stderr).trim().to_owned();
+                if status.success() {
+                    return Ok((stdout, stderr));
+                }
+                let code = status.code().unwrap_or(-1);
+                return Err(format!(
+                    "{program} exited with code {code}: {stdout} {stderr}"
+                ));
+            }
+            Ok(None) if started.elapsed() >= timeout => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("{program} exceeded {} s", timeout.as_secs()));
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+            Err(e) => return Err(e.to_string()),
+        }
     }
 }
 
@@ -1115,6 +1164,7 @@ pub fn run_tool_with(
     }
     require_admin(&action)?;
     let label = action.label().to_owned();
+    let started = Instant::now();
     let result = match action {
         ToolAction::Status => {
             let s = machine_status();
@@ -1170,13 +1220,9 @@ pub fn run_tool_with(
         ToolAction::CheckDisk { drive } => schedule_chkdsk(&drive, false, extra_confirm),
         ToolAction::CheckDiskRepair { drive } => schedule_chkdsk(&drive, true, extra_confirm),
     };
-    match &result {
-        Ok(text) => append_log(
-            &label,
-            &format!("ok: {}", text.lines().next().unwrap_or("done")),
-        ),
-        Err(e) => append_log(&label, &format!("error: {e}")),
-    }
+    crate::tools_log::record(&label, "", started, &result, |text| {
+        format!("ok: {}", text.lines().next().unwrap_or("done"))
+    });
     result
 }
 
