@@ -13,6 +13,13 @@ sample_interval_ms = 1000
 # and long-term insights).
 history_days = 30
 
+# Desktop notifications for low disk space, SMART failure and high temperature.
+[alerts]
+enabled = true
+disk_free_percent = 10.0
+temp_celsius = 90.0
+cooldown_secs = 3600
+
 # Programs that must never run, by file name (no paths or wildcards). They are
 # blocked before they start (Image File Execution Options), not killed after.
 # Applied only when dry_run = false; removed again when the service stops.

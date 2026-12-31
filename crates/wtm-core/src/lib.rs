@@ -8,29 +8,37 @@ pub mod devices;
 pub mod diskscan;
 pub mod find;
 pub use wtm_sys::cpu;
+pub mod clock;
 pub mod gui_startup;
 pub mod hardware;
+pub mod health;
 pub mod incidents;
 pub mod installed;
 pub mod launch;
 mod model;
+pub mod net_test;
 pub mod packages;
 pub mod ports;
 pub mod power;
+pub mod printers;
 mod probe;
 pub mod project;
 mod protection;
+pub mod protection_check;
 pub mod repair;
 pub mod risk;
 mod sampler;
 pub mod startup;
 pub mod startup_impact;
+pub mod store_alerts;
 pub mod sys_tools;
 pub mod task_manager;
 pub mod tasks;
+pub mod tools_log;
 mod tree;
 pub mod tweaks;
 pub mod update;
+pub mod visit;
 
 pub use model::{
     GpuDetail, GpuEngineUse, IoTotals, MemoryCounters, NetAdapterUsage, ProcessInfo, Snapshot,

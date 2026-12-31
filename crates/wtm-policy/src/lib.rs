@@ -30,7 +30,9 @@ pub use app_power::{
     ActiveEntry, AppPower, KeepAwake, PlanRequest, WhileRunning, choose_plan, keep_awake,
     remove_while_running, resolve_plan, set_while_running,
 };
-pub use config::{Config, ConfigError, DEFAULT_CONFIG_TOML, GovernorConfig, set_config_value};
+pub use config::{
+    AlertsConfig, Config, ConfigError, DEFAULT_CONFIG_TOML, GovernorConfig, set_config_value,
+};
 pub use game::{GameChange, GameMode, GameModeConfig};
 pub use glob::glob_match;
 pub use governor::Governor;
