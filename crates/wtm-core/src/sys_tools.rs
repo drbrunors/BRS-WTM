@@ -360,9 +360,16 @@ pub fn last_boot_label(uptime_secs: u64) -> String {
 }
 
 pub fn activation_status() -> String {
+    if let Some(genuine) = wtm_sys::licensing::windows_genuine() {
+        return if genuine {
+            "Licensed".into()
+        } else {
+            "Unlicensed".into()
+        };
+    }
     let script = r#"
 $ErrorActionPreference = 'SilentlyContinue'
-$p = Get-CimInstance SoftwareLicensingProduct -Filter "PartialProductKey IS NOT NULL AND Name LIKE 'Windows%'" |
+$p = Get-CimInstance SoftwareLicensingProduct -Filter "ApplicationID='55c92734-d682-4d71-983e-d6ec3f16059f' AND PartialProductKey IS NOT NULL" |
   Select-Object -First 1
 if (-not $p) { 'Unknown'; return }
 switch ([int]$p.LicenseStatus) {
@@ -376,7 +383,7 @@ switch ([int]$p.LicenseStatus) {
   default { "Status $($p.LicenseStatus)" }
 }
 "#;
-    run_capture("powershell", &["-NoProfile", "-Command", script])
+    run_powershell(script, Duration::from_secs(10))
         .map(|(out, _)| {
             let line = out.lines().last().unwrap_or("").trim();
             if line.is_empty() {
