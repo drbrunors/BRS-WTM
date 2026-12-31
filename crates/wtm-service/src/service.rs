@@ -37,7 +37,7 @@ pub fn dispatch() -> anyhow::Result<()> {
 }
 
 /// SYSTEM and Administrators: full control; Users: read. Keeps the config
-/// (which decides what gets throttled or killed) and the Telegram settings
+/// (which decides what gets throttled or killed) and the notification settings
 /// out of reach of standard users.
 const DATA_DIR_SDDL: &str = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FRFX;;;BU)";
 

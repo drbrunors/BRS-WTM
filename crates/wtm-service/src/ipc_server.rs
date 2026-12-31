@@ -492,13 +492,17 @@ fn serve_with_timeouts(
             }
             Request::Hardware => Response::Hardware(shared.hardware.snapshot()),
             Request::Recent => {
-                send_locked(
-                    &mut conn,
-                    &shared.recent,
-                    RECENT,
-                    &mut write_buf,
-                    &mut encode_buf,
-                )?;
+                // Encode a Vec, the same type as Response::Recent, so a
+                // borrowed VecDeque cannot drift from the owned reply.
+                let recent: Vec<_> = shared
+                    .recent
+                    .read()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .iter()
+                    .cloned()
+                    .collect();
+                write_frame_with(&mut conn, &borrowed(RECENT, &recent), &mut write_buf)?;
+                trim_buf(&mut write_buf);
                 continue;
             }
             Request::Events { after } => Response::Events(shared.events.after(after)),
@@ -1234,9 +1238,18 @@ mod tests {
         assert_eq!(sent, frame(&Response::Status(status)));
         let point = wtm_ipc::SystemPoint::of(&snap);
         let recent = RwLock::new(std::collections::VecDeque::from([point.clone(), point]));
+        let owned_points: Vec<_> = recent.read().unwrap().iter().cloned().collect();
+        let recent_vec = RwLock::new(owned_points.clone());
         let mut sent = Vec::new();
-        send_locked(&mut sent, &recent, RECENT, &mut Vec::new(), &mut Vec::new()).unwrap();
-        let owned = Response::Recent(recent.read().unwrap().iter().cloned().collect());
+        send_locked(
+            &mut sent,
+            &recent_vec,
+            RECENT,
+            &mut Vec::new(),
+            &mut Vec::new(),
+        )
+        .unwrap();
+        let owned = Response::Recent(owned_points);
         assert_eq!(sent, frame(&owned));
         // And clients read them back as those variants.
         let back: Response = read_frame(&mut &sent[..]).unwrap();

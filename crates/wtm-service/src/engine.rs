@@ -367,6 +367,8 @@ pub fn run(paths: &Paths, tx: Sender<EngineMsg>, rx: &Receiver<EngineMsg>) -> an
     );
 
     let mut next_tick = Instant::now();
+    let mut next_store_alert = Instant::now() + Duration::from_secs(30);
+    let mut store_alert_limit = wtm_core::store_alerts::RateLimit::default();
     let started = (SystemTime::now(), Instant::now());
     'run: loop {
         // Serve control requests until the next sampling tick is due.
@@ -533,6 +535,21 @@ pub fn run(paths: &Paths, tx: Sender<EngineMsg>, rx: &Receiver<EngineMsg>) -> an
         if Instant::now() >= next_sweep {
             next_sweep = Instant::now() + TRACE_SWEEP_EVERY;
             stop_trace_orphans();
+        }
+        if Instant::now() >= next_store_alert {
+            next_store_alert = Instant::now() + Duration::from_secs(60);
+            let thresholds = wtm_core::store_alerts::AlertThresholds {
+                enabled: config.alerts.enabled,
+                disk_free_percent: config.alerts.disk_free_percent,
+                temp_celsius: config.alerts.temp_celsius,
+                cooldown_secs: config.alerts.cooldown_secs,
+            };
+            let cooldown = Duration::from_secs(thresholds.cooldown_secs.max(60));
+            for alert in wtm_core::store_alerts::current(&thresholds) {
+                if store_alert_limit.allow(&alert.key, Instant::now(), cooldown) {
+                    shared.events.alert(None, alert.message);
+                }
+            }
         }
         if let Some(h) = history.as_mut() {
             let unix = unix_now();
@@ -1299,6 +1316,7 @@ mod tests {
 
     #[test]
     fn engine_serves_clients_enforces_rules_and_reloads_config() {
+        // Unique pipe: the installed BRSWTM service may already own \\.\pipe\BRSWTM.
         let dir = std::env::temp_dir().join(format!("wtm-engine-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
