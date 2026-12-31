@@ -6,6 +6,12 @@ Todas as mudanças relevantes deste projeto são documentadas aqui. O formato se
 
 ## [Unreleased]
 
+### Fixed
+
+- O CI volta a executar formatação, Clippy e testes mesmo quando o ciclo de vida do instalador falha, e passa a instalar o MSI gerado no próprio job.
+- A publicação do release usa o repositório atual e envia os arquivos quando a tag já existe, sem alterar as notas.
+- O README aponta para o release mais recente, e os ZIP publicados passam a incluir a versão no nome.
+
 ## [0.2.0] - 2026-12-31
 
 Versão de suporte de loja do BRS WTM. A aba **Kit de ferramentas** permanece como estava.

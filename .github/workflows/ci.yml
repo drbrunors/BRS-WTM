@@ -19,7 +19,7 @@ jobs:
   check:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Toolchain
         run: rustup show
@@ -28,12 +28,6 @@ jobs:
 
       - name: Locales
         run: python scripts/ci/check-locales.py
-
-      - name: Installer lifecycle
-        shell: pwsh
-        run: |
-          scripts/ci/test-install-lifecycle.ps1
-          scripts/ci/test-uninstall-lifecycle.ps1
 
       - name: Format
         run: cargo fmt --all -- --check
@@ -63,11 +57,17 @@ jobs:
             if ($errors) { $errors | ForEach-Object { Write-Error "$($f.Name): $($_.Message)" }; exit 1 }
           }
 
+      - name: Installer lifecycle
+        shell: pwsh
+        run: |
+          scripts/ci/test-install-lifecycle.ps1
+          scripts/ci/test-uninstall-lifecycle.ps1
+
   package:
     runs-on: windows-latest
     needs: check
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Toolchain
         run: rustup show
@@ -100,10 +100,33 @@ jobs:
           dotnet wix build installer/BRSWTM.wxs -ext WixToolset.Util.wixext -arch x64 -d Version=$version -d BinDir=target/release -o "dist/BRSWTM-$version-x64.msi"
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: brs-wtm-windows
           path: |
             dist/brswtm-x86_64-pc-windows-msvc.zip
             dist/BRSWTM-*.msi
           if-no-files-found: error
+
+  lifecycle:
+    runs-on: windows-latest
+    needs: package
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: brs-wtm-windows
+          path: dist
+
+      - name: Install, verify and uninstall the MSI built in this run
+        shell: pwsh
+        run: |
+          $msi = Get-ChildItem -Path dist -Filter 'BRSWTM-*-x64.msi' | Select-Object -First 1
+          if (-not $msi) { throw 'The package job did not publish an MSI for the lifecycle check.' }
+          if ((Get-Service BRSWTM -ErrorAction SilentlyContinue) -or
+              (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'BRS WTM'))) {
+            throw 'Lifecycle verification requires a clean runner without a previous BRS WTM installation.'
+          }
+          scripts/ci/verify-install.ps1 -Mode msi -Msi $msi.FullName

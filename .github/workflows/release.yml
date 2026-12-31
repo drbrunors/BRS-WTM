@@ -15,7 +15,7 @@ jobs:
   windows-x64:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Release identity
         shell: pwsh
@@ -47,7 +47,7 @@ jobs:
         shell: pwsh
         run: |
           $version = $env:TAG.TrimStart('v')
-          $zip = "brswtm-x86_64-pc-windows-msvc.zip"
+          $zip = "brswtm-$version-x86_64-pc-windows-msvc.zip"
           $stage = New-Item -ItemType Directory -Path dist/brswtm -Force
           Copy-Item target/release/brswtm.exe, target/release/brs.exe, target/release/brswtm-service.exe $stage
           Copy-Item target/release/hardware $stage -Recurse
@@ -67,12 +67,12 @@ jobs:
 
           scripts/ci/release-notes.ps1 -Tag $env:TAG -OutFile dist/RELEASE_NOTES.md
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: release-x64
           path: |
-            dist/brswtm-x86_64-pc-windows-msvc.zip
-            dist/brswtm-x86_64-pc-windows-msvc.zip.sha256
+            dist/brswtm-*-x86_64-pc-windows-msvc.zip
+            dist/brswtm-*-x86_64-pc-windows-msvc.zip.sha256
             dist/BRSWTM-*.msi
             dist/BRSWTM-*.msi.sha256
             dist/RELEASE_NOTES.md
@@ -81,7 +81,7 @@ jobs:
   windows-arm64:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Toolchain
         run: |
@@ -100,7 +100,8 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
-          $zip = "brswtm-aarch64-pc-windows-msvc.zip"
+          $version = $env:TAG.TrimStart('v')
+          $zip = "brswtm-$version-aarch64-pc-windows-msvc.zip"
           $bin = "target/aarch64-pc-windows-msvc/release"
           $stage = New-Item -ItemType Directory -Path dist/brswtm-arm64 -Force
           Copy-Item "$bin/brswtm.exe", "$bin/brs.exe", "$bin/brswtm-service.exe" $stage
@@ -111,19 +112,19 @@ jobs:
           $hash = (Get-FileHash -Algorithm SHA256 "dist/$zip").Hash.ToLowerInvariant()
           Set-Content -Path "dist/$zip.sha256" -Value "$hash  $zip" -NoNewline
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: release-arm64
           path: |
-            dist/brswtm-aarch64-pc-windows-msvc.zip
-            dist/brswtm-aarch64-pc-windows-msvc.zip.sha256
+            dist/brswtm-*-aarch64-pc-windows-msvc.zip
+            dist/brswtm-*-aarch64-pc-windows-msvc.zip.sha256
           if-no-files-found: error
 
   publish:
     runs-on: windows-latest
     needs: [windows-x64, windows-arm64]
     steps:
-      - uses: actions/download-artifact@v6
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
           merge-multiple: true
@@ -133,14 +134,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          $PSNativeCommandUseErrorActionPreference = $false
           $version = $env:TAG.TrimStart('v')
           $required = @(
             "BRSWTM-$version-x64.msi",
             "BRSWTM-$version-x64.msi.sha256",
-            "brswtm-x86_64-pc-windows-msvc.zip",
-            "brswtm-x86_64-pc-windows-msvc.zip.sha256",
-            "brswtm-aarch64-pc-windows-msvc.zip",
-            "brswtm-aarch64-pc-windows-msvc.zip.sha256",
+            "brswtm-$version-x86_64-pc-windows-msvc.zip",
+            "brswtm-$version-x86_64-pc-windows-msvc.zip.sha256",
+            "brswtm-$version-aarch64-pc-windows-msvc.zip",
+            "brswtm-$version-aarch64-pc-windows-msvc.zip.sha256",
             "RELEASE_NOTES.md"
           )
           New-Item -ItemType Directory -Path dist -Force | Out-Null
@@ -150,4 +152,10 @@ jobs:
             Copy-Item -LiteralPath $found.FullName -Destination (Join-Path dist $name) -Force
           }
           $assets = $required | Where-Object { $_ -ne 'RELEASE_NOTES.md' } | ForEach-Object { Join-Path dist $_ }
-          gh release create $env:TAG @assets --title "BRS WTM $env:TAG" --notes-file dist/RELEASE_NOTES.md
+          gh release view $env:TAG --repo $env:GITHUB_REPOSITORY --json tagName | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG @assets --repo $env:GITHUB_REPOSITORY --clobber
+          } else {
+            gh release create $env:TAG @assets --repo $env:GITHUB_REPOSITORY --title "BRS WTM $env:TAG" --notes-file dist/RELEASE_NOTES.md
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
